@@ -117,8 +117,23 @@ Deno.serve(
       const phoneNumberId = requireEnv('META_WA_SANDBOX_PHONE_NUMBER_ID');
 
       const info = await debugToken(metaApp(), token);
-      const phone = await verifyPhoneInWaba(wabaId, phoneNumberId, token);
-      await graph().post(`${wabaId}/subscribed_apps`, token);
+      // Meta's test WABA is app-scoped and often not assignable to a system user, so fall back to reading the number directly.
+      let phone: PhoneNumber;
+      let wabaReadable = true;
+      try {
+        phone = await verifyPhoneInWaba(wabaId, phoneNumberId, token);
+      } catch (error) {
+        if (!(error instanceof GraphError) || error.kind !== 'rejected') throw error;
+        wabaReadable = false;
+        phone = await graph().get<PhoneNumber>(phoneNumberId, token, { fields: 'id,display_phone_number,verified_name,quality_rating' });
+      }
+      let webhookSubscribed = true;
+      try {
+        await graph().post(`${wabaId}/subscribed_apps`, token);
+      } catch (error) {
+        webhookSubscribed = false;
+        log('warn', 'whatsapp.sandbox_subscribe_failed', { error: error instanceof Error ? error.message : String(error) });
+      }
 
       const accountId = await saveConnectedAccount({
         workspaceId,
@@ -126,7 +141,13 @@ Deno.serve(
         externalId: phone.id,
         displayName: `Meta test number (${phone.display_phone_number})`,
         connectionMode: 'sandbox',
-        metadata: { waba_id: wabaId, display_phone_number: phone.display_phone_number, sandbox: true },
+        metadata: {
+          waba_id: wabaId,
+          display_phone_number: phone.display_phone_number,
+          sandbox: true,
+          waba_readable: wabaReadable,
+          webhook_subscribed: webhookSubscribed,
+        },
         grantedScopes: info.scopes ?? [],
         connectedBy: user.id,
         tokenType: 'system_user',
