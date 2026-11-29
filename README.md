@@ -1,6 +1,6 @@
 # OmniConnect: Facebook, Instagram and WhatsApp inbox prototype
 
-Technical assessment for Creativex (ref CXT-HR-TA-2026-01). It's a multi-tenant social inbox with direct one-click channel login, built on React 19 + TypeScript and Supabase (Auth, Postgres with RLS, Realtime and Edge Functions), and self-hosted in Docker.
+Technical assessment for Creativex (ref CXT-HR-TA-2026-01). It's a multi-tenant social inbox with direct one-click channel login, built on React 19 + TypeScript and Supabase (Auth, Postgres with RLS, Realtime and Edge Functions), and self-hosted in Docker and deployed by GitHub Actions.
 
 - **Live app:** `https://APP_DOMAIN` (reviewer credentials are in the submission email)
 - **Demo video:** link in the submission email
@@ -33,7 +33,7 @@ supabase/migrations/       schema, RLS, RPCs (the security boundary)
 supabase/functions/        Deno Edge Functions + _shared (crypto, graph client, webhook parser)
 tests/db/                  RLS and reply-safety tests on real Postgres (PGlite)
 tests/unit/                signature, encryption, Graph error handling, webhook parsing
-deploy/, Dockerfile        nginx container for VPS hosting (CSP and security headers)
+Dockerfile                 nginx container for VPS hosting (CSP and security headers)
 docs/                      technical proposal and setup guide
 ```
 

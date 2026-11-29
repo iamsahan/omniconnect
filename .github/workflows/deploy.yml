@@ -19,6 +19,7 @@ jobs:
   build:
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
+    environment: production
     outputs:
       image: ${{ steps.meta.outputs.image }}
     steps:
@@ -58,12 +59,6 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-          sparse-checkout: deploy/docker-compose.prod.yml
-          sparse-checkout-cone-mode: false
-
       - name: Configure SSH
         run: |
           install -m 700 -d ~/.ssh
@@ -71,26 +66,21 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           ssh-keyscan -p "${{ secrets.VPS_PORT || 22 }}" -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts
 
-      - name: Upload compose file
-        run: |
-          ssh -i ~/.ssh/deploy_key -p "${{ secrets.VPS_PORT || 22 }}" "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" "mkdir -p ~/omniconnect"
-          scp -i ~/.ssh/deploy_key -P "${{ secrets.VPS_PORT || 22 }}" deploy/docker-compose.prod.yml "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:~/omniconnect/docker-compose.yml"
-
       - name: Pull and restart
         run: |
           ssh -i ~/.ssh/deploy_key -p "${{ secrets.VPS_PORT || 22 }}" "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" bash -s <<EOF
           set -euo pipefail
-          cd ~/omniconnect
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          export IMAGE="${{ needs.build.outputs.image }}:latest"
-          export SUPABASE_HOST="${{ vars.SUPABASE_HOST }}"
-          export WEB_PORT="${{ vars.WEB_PORT || '8080' }}"
-          docker compose pull
-          docker compose up -d --remove-orphans
+          docker pull "${{ needs.build.outputs.image }}:latest"
+          docker rm -f omniconnect-web 2>/dev/null || true
+          docker run -d --name omniconnect-web --restart unless-stopped --read-only \
+            --tmpfs /tmp --tmpfs /var/cache/nginx --security-opt no-new-privileges:true \
+            -p "127.0.0.1:${{ vars.WEB_PORT || '8080' }}:8080" \
+            "${{ needs.build.outputs.image }}:latest"
           docker image prune -f
           docker logout ghcr.io
           sleep 3
-          curl -fsS "http://127.0.0.1:\${WEB_PORT}/healthz"
+          curl -fsS "http://127.0.0.1:${{ vars.WEB_PORT || '8080' }}/healthz"
           EOF
 
       - name: Cleanup
