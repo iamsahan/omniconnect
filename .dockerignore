@@ -3,6 +3,13 @@ dist
 .git
 .env
 .env.*
-supabase
+**/.env
 tests
 docs
+# Only the shared outbound-media rules are needed from supabase/ (the web app imports them).
+supabase/*
+!supabase/functions
+supabase/functions/*
+!supabase/functions/_shared
+supabase/functions/_shared/*
+!supabase/functions/_shared/outbound-media.ts
