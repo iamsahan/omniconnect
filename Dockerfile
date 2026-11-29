@@ -31,14 +31,14 @@ server {
     return 200 "ok";
   }
 
+  # Caching uses expires, not add_header, so the server-level security headers are inherited.
   location /assets/ {
     expires 1y;
-    add_header Cache-Control "public, immutable" always;
     try_files $uri =404;
   }
 
   location / {
-    add_header Cache-Control "no-store" always;
+    expires -1;
     try_files $uri /index.html;
   }
 }
