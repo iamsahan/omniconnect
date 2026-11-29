@@ -8,10 +8,13 @@ import { LoginPage } from './features/auth/LoginPage';
 import { ChannelsPage } from './features/channels/ChannelsPage';
 import { ConfirmConnectionPage } from './features/channels/ConfirmConnectionPage';
 import { InboxPage } from './features/inbox/InboxPage';
+import { OverviewPage } from './features/overview/OverviewPage';
 import { MembersPage } from './features/members/MembersPage';
 import { WorkspaceLayout } from './features/workspaces/WorkspaceLayout';
 import { WorkspacesPage } from './features/workspaces/WorkspacesPage';
 import { ConnectErrorPage, DataDeletionPage, NotFoundPage, PrivacyPage, TermsPage } from './pages/PublicPages';
+import '@fontsource-variable/noto-sans';
+import '@fontsource-variable/plus-jakarta-sans';
 import './styles.css';
 
 const queryClient = new QueryClient({
@@ -30,7 +33,8 @@ const router = createBrowserRouter([
     path: '/w/:workspaceId',
     element: <RequireAuth><WorkspaceLayout /></RequireAuth>,
     children: [
-      { index: true, element: <Navigate to="inbox" replace /> },
+      { index: true, element: <Navigate to="overview" replace /> },
+      { path: 'overview', element: <OverviewPage /> },
       { path: 'inbox', element: <InboxPage /> },
       { path: 'inbox/:conversationId', element: <InboxPage /> },
       { path: 'channels', element: <ChannelsPage /> },

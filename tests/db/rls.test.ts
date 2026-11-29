@@ -268,3 +268,27 @@ describe('reply safety', () => {
     expect(stale.status).toBe('uncertain');
   });
 });
+
+describe('workspace overview', () => {
+  type Overview = { status: { open: number; unassigned: number }; received: number; daily: unknown[]; attention: { id: string }[] };
+  const overview = (user: string) =>
+    asUser<{ o: Overview }>(db, user, `select public.workspace_overview($1, 14, 'Asia/Colombo') as o`, [workspaceId]).then((r) => r[0].o);
+
+  it('returns a full daily series and respects RLS scoping per role', async () => {
+    const admin = await overview(ADMIN);
+    const agent2 = await overview(AGENT_2);
+    expect(admin.daily).toHaveLength(14);
+    expect(admin.received).toBeGreaterThan(agent2.received);
+    expect(admin.status.open).toBeGreaterThan(agent2.status.open);
+  });
+
+  it('lists unanswered conversations whose window is still open', async () => {
+    const admin = await overview(ADMIN);
+    const ids = admin.attention.map((a) => a.id);
+    expect(ids).not.toContain(closedConversation);
+  });
+
+  it('refuses outsiders', async () => {
+    await expect(overview(OUTSIDER)).rejects.toThrow(/forbidden/);
+  });
+});

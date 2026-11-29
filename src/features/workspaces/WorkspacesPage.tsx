@@ -75,7 +75,7 @@ export function WorkspacesPage() {
           {workspaces.data && workspaces.data.length > 0 && (
             <div style={{ borderTop: '1px solid var(--border)' }}>
               {workspaces.data.map((m) => (
-                <Link key={m.workspaces!.id} className="list-link" to={`/w/${m.workspaces!.id}/inbox`}>
+                <Link key={m.workspaces!.id} className="list-link" to={`/w/${m.workspaces!.id}/overview`}>
                   <Avatar name={m.workspaces!.name} size={32} />
                   <span className="grow truncate" style={{ fontWeight: 550 }}>{m.workspaces!.name}</span>
                   <span className="badge">{ROLE_LABELS[m.role]}</span>

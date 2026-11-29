@@ -42,6 +42,7 @@ function permissions(role: WorkspaceRole): WorkspaceContextValue['can'] {
 }
 
 const NAV: { to: string; label: string; icon: IconName }[] = [
+  { to: 'overview', label: 'Overview', icon: 'overview' },
   { to: 'inbox', label: 'Inbox', icon: 'inbox' },
   { to: 'channels', label: 'Channels', icon: 'channels' },
   { to: 'members', label: 'Team', icon: 'team' },

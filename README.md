@@ -18,6 +18,7 @@ Technical assessment for Creativex (ref CXT-HR-TA-2026-01). It's a multi-tenant 
 | **Connect with Instagram**: professional accounts discovered through managed Pages | Same functions, Instagram scopes |
 | **Connect WhatsApp via Meta**: Embedded Signup (`FB.login` + `config_id`, `response_type: 'code'`), WABA and phone validated against Graph | `src/features/channels/embeddedSignup.ts`, `whatsapp-connect` |
 | Clearly labeled **Meta sandbox test number** fallback | `whatsapp-connect` `action: 'sandbox'` |
+| Overview dashboard: volume, response time, channel and status charts (RLS-scoped) | `workspace_overview` SQL, `src/features/overview` |
 | Sync and display comments and DMs, with replies | `channel-sync`, `meta-webhook`, `send-reply`, `src/features/inbox` |
 | Single-use, hashed, 10-minute OAuth state | `oauth_states`, `_shared/channels.ts` |
 | Raw-body `x-hub-signature-256` check (timing-safe), duplicate-proof ingestion | `meta-webhook`, `UNIQUE(account_id, external_message_id)` |
@@ -42,7 +43,7 @@ docs/SETUP.md              Meta, Supabase and VPS setup guide
 
 ```bash
 npm ci
-npm run check      # tsc + vitest (37 tests incl. RLS) + deno check of all Edge Functions
+npm run check      # tsc + vitest (40 tests incl. RLS) + deno check of all Edge Functions
 ```
 
 ## Security notes
