@@ -79,7 +79,8 @@ const RPC_ERRORS: Record<string, [number, string]> = {
   conversation_not_found: [404, 'Conversation not found.'],
   operation_conflict: [409, 'This operation ID belongs to a different reply.'],
   channel_disconnected: [409, 'This channel is disconnected. Reconnect it before replying.'],
-  invalid_body: [400, 'Replies must be between 1 and 4096 characters.'],
+  invalid_body: [400, 'Write a reply or attach a file (up to 4096 characters).'],
+  invalid_attachment: [400, 'That file does not belong to this conversation. Attach it again.'],
   reply_window_closed: [
     409,
     'The 24-hour customer service window has closed. The customer must message you first (or use an approved template).',

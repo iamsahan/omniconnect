@@ -21,7 +21,7 @@ server {
   root /usr/share/nginx/html;
   server_tokens off;
 
-  add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://connect.facebook.net; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.facebook.com; frame-src https://*.facebook.com; img-src 'self' data: https:; media-src 'self' https://*.supabase.co; style-src 'self' 'unsafe-inline'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+  add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://connect.facebook.net; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.facebook.com; frame-src https://*.facebook.com; img-src 'self' data: blob: https:; media-src 'self' https://*.supabase.co; style-src 'self' 'unsafe-inline'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
   add_header X-Content-Type-Options "nosniff" always;
   add_header Referrer-Policy "strict-origin-when-cross-origin" always;
 

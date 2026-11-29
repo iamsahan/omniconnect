@@ -292,3 +292,37 @@ describe('workspace overview', () => {
     await expect(overview(OUTSIDER)).rejects.toThrow(/forbidden/);
   });
 });
+
+describe('outbound attachments', () => {
+  it('sends a file without text and records it on the message', async () => {
+    const conversation = (await ingest('94770000040', 'wamid.att.in', 0)).conversation_id;
+    const op = uuid();
+    const attachment = { kind: 'image', path: `${workspaceId}/${conversation}/out-${op}.jpg`, mime_type: 'image/jpeg', filename: 'shirt.jpg', size: 1200 };
+    const [r] = await asUser<{ r: { status: string } }>(db, MARKETING, `select public.begin_send($1, $2, '', $3) as r`, [op, conversation, attachment]);
+    expect(r.r.status).toBe('sending');
+
+    await asService(db, `select public.complete_send($1, 'sent', 'wamid.att.out')`, [op]);
+    const [m] = await asService<{ content_type: string; attachments: { path: string }[] }>(
+      db,
+      `select content_type, attachments from public.messages where external_message_id = 'wamid.att.out'`,
+    );
+    expect(m.content_type).toBe('image');
+    expect(m.attachments[0].path).toBe(attachment.path);
+  });
+
+  it('rejects files outside the conversation folder and empty replies', async () => {
+    const conversation = (await ingest('94770000041', 'wamid.att2.in', 0)).conversation_id;
+    const foreign = { kind: 'image', path: `${workspaceId}/${openConversation}/out-x.jpg` };
+    await expect(
+      asUser(db, MARKETING, `select public.begin_send($1, $2, '', $3)`, [uuid(), conversation, foreign]),
+    ).rejects.toThrow(/invalid_attachment/);
+    await expect(asUser(db, MARKETING, `select public.begin_send($1, $2, '  ')`, [uuid(), conversation])).rejects.toThrow(/invalid_body/);
+  });
+
+  it('only lets people who can reply request uploads', async () => {
+    const [admin] = await asUser<{ ok: boolean }>(db, ADMIN, `select public.can_reply_to($1) as ok`, [assignedConversation]);
+    const [analyst] = await asUser<{ ok: boolean }>(db, ANALYST, `select public.can_reply_to($1) as ok`, [assignedConversation]);
+    const [agent] = await asUser<{ ok: boolean }>(db, AGENT, `select public.can_reply_to($1) as ok`, [assignedConversation]);
+    expect([admin.ok, analyst.ok, agent.ok]).toEqual([true, false, false]);
+  });
+});

@@ -3,7 +3,9 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Avatar } from '../../components/Brand';
 import { Icon } from '../../components/Icon';
+import { checkOutboundFile, kindForMime, OUTBOUND_RULES } from '../../../supabase/functions/_shared/outbound-media';
 import { ApiError, callFunction, rpc } from '../../lib/api';
+import { supabase } from '../../lib/supabase';
 import { PLATFORM_LABELS, type Conversation } from '../../lib/types';
 import { useWorkspace } from '../workspaces/WorkspaceLayout';
 import { customerName } from './InboxPage';
@@ -30,6 +32,13 @@ export function ConversationView({ conversation }: { conversation: Conversation 
   // One idempotency key per draft: retries after a timeout reuse it, so the server never sends twice.
   const operationId = useRef<string>(crypto.randomUUID());
   const bottomRef = useRef<HTMLDivElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [file, setFile] = useState<{ file: File; preview: string | null } | null>(null);
+  // The uploaded path belongs to the current operation, so a retry re-sends the same file instead of uploading again.
+  const uploaded = useRef<{ operationId: string; path: string } | null>(null);
+  const platformRules = OUTBOUND_RULES[conversation.platform];
+  const fileKind = file ? kindForMime(file.file.type) : null;
+  const textBlockedByFile = Boolean(file && fileKind && !platformRules.captionKinds.includes(fileKind));
 
   const canReply =
     role === 'admin' || role === 'marketing' || (role === 'support_agent' && conversation.assigned_to === userId);
@@ -52,17 +61,59 @@ export function ConversationView({ conversation }: { conversation: Conversation 
       queryClient.invalidateQueries({ queryKey: ['sends', conversation.id] }),
     ]);
 
+  const clearFile = () => {
+    if (file?.preview) URL.revokeObjectURL(file.preview);
+    setFile(null);
+    uploaded.current = null;
+    if (fileInput.current) fileInput.current.value = '';
+  };
+
+  const pickFile = (picked: File | undefined) => {
+    if (!picked) return;
+    const problem = checkOutboundFile(conversation.platform, conversation.kind, { mimeType: picked.type, size: picked.size }, false);
+    if (problem) {
+      setFeedback({ kind: 'error', text: problem });
+      if (fileInput.current) fileInput.current.value = '';
+      return;
+    }
+    clearFile();
+    setFeedback(null);
+    setFile({ file: picked, preview: picked.type.startsWith('image/') ? URL.createObjectURL(picked) : null });
+  };
+
+  const uploadIfNeeded = async (): Promise<string | null> => {
+    if (!file) return null;
+    if (uploaded.current?.operationId === operationId.current) return uploaded.current.path;
+    const target = await callFunction<{ path: string; token: string }>('send-reply', {
+      action: 'prepare_upload',
+      conversationId: conversation.id,
+      filename: file.file.name,
+      mimeType: file.file.type,
+      size: file.file.size,
+    });
+    const { error } = await supabase.storage.from('message-media').uploadToSignedUrl(target.path, target.token, file.file, {
+      contentType: file.file.type,
+    });
+    if (error) throw new Error(`Upload failed: ${error.message}`);
+    uploaded.current = { operationId: operationId.current, path: target.path };
+    return target.path;
+  };
+
   const send = useMutation({
-    mutationFn: () =>
-      callFunction<SendResult>('send-reply', {
+    mutationFn: async () => {
+      const path = await uploadIfNeeded();
+      return callFunction<SendResult>('send-reply', {
         operationId: operationId.current,
         conversationId: conversation.id,
-        body: draft.trim(),
+        body: textBlockedByFile ? '' : draft.trim(),
+        attachment: path ? { path } : undefined,
         confirmed: true,
-      }),
+      });
+    },
     onSuccess: (result) => {
       if (result.status === 'sent') {
-        setDraft('');
+        if (!textBlockedByFile) setDraft('');
+        clearFile();
         operationId.current = crypto.randomUUID();
         setFeedback(result.replay ? { kind: 'info', text: 'This reply had already been sent.' } : null);
       } else if (result.status === 'uncertain') {
@@ -72,9 +123,10 @@ export function ConversationView({ conversation }: { conversation: Conversation 
       }
     },
     onError: (error) => {
-      if (error instanceof ApiError && error.body?.status === 'failed') {
+      if (error instanceof ApiError && (error.body?.status === 'failed' || error.code === 'attachment_not_allowed')) {
         // Definitely not sent: a fresh key lets the user fix and retry.
         operationId.current = crypto.randomUUID();
+        uploaded.current = null;
       }
       setFeedback({
         kind: 'error',
@@ -115,6 +167,10 @@ export function ConversationView({ conversation }: { conversation: Conversation 
   const assignable = (members.data ?? []).filter((m) => m.role !== 'analyst');
   const assigneeName = members.data?.find((m) => m.user_id === conversation.assigned_to);
   const composerDisabled = !canReply || !window24h.open || Boolean(blockingSend);
+  const canSend = !composerDisabled && !send.isPending && (Boolean(file) || draft.trim().length > 0);
+  const acceptTypes = Object.values(platformRules.kinds)
+    .flatMap((rule) => (rule.types === 'any' ? ['application/*', 'text/plain'] : rule.types))
+    .join(',');
 
   const statusOptions = (
     <>
@@ -223,14 +279,29 @@ export function ConversationView({ conversation }: { conversation: Conversation 
         className="composer"
         onSubmit={(e) => {
           e.preventDefault();
-          if (draft.trim()) setConfirming(true);
+          if (canSend) setConfirming(true);
         }}
       >
+        {file && (
+          <div className="composer-file">
+            {file.preview ? <img src={file.preview} alt="" /> : <span className="composer-file-icon"><Icon name="paperclip" size={16} /></span>}
+            <span className="grow min0 stack" style={{ gap: 0 }}>
+              <span className="truncate small" style={{ fontWeight: 550 }}>{file.file.name}</span>
+              <span className="tiny muted">
+                {formatSize(file.file.size)}
+                {textBlockedByFile ? ` · ${PLATFORM_LABELS[conversation.platform]} sends files without text` : ''}
+              </span>
+            </span>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={clearFile} aria-label="Remove file" disabled={send.isPending}>
+              <Icon name="close" size={14} />
+            </button>
+          </div>
+        )}
         <textarea
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && draft.trim() && !composerDisabled) setConfirming(true);
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && canSend) setConfirming(true);
           }}
           placeholder={
             !canReply
@@ -239,13 +310,17 @@ export function ConversationView({ conversation }: { conversation: Conversation 
                 : 'Assign this conversation to yourself to reply.'
               : !window24h.open
                 ? 'The customer must message you before you can reply.'
-                : conversation.kind === 'comment'
-                  ? 'Write a public reply…'
-                  : 'Write a reply…'
+                : textBlockedByFile
+                  ? 'Send the file first, then your message.'
+                  : conversation.kind === 'comment'
+                    ? 'Write a public reply…'
+                    : file
+                      ? 'Add a caption (optional)…'
+                      : 'Write a reply…'
           }
           maxLength={4096}
           rows={3}
-          disabled={composerDisabled}
+          disabled={composerDisabled || textBlockedByFile}
         />
         <div className="composer-footer">
           <span className={`window ${window24h.open ? '' : 'closed'}`}>
@@ -253,7 +328,22 @@ export function ConversationView({ conversation }: { conversation: Conversation 
           </span>
           <div className="row">
             {draft.length > 3500 && <span className="tiny muted">{draft.length}/4096</span>}
-            <button className="btn btn-primary btn-sm" disabled={composerDisabled || !draft.trim() || send.isPending}>
+            {conversation.kind === 'message' && (
+              <>
+                <input ref={fileInput} type="file" hidden accept={acceptTypes} onChange={(e) => pickFile(e.target.files?.[0])} />
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  disabled={composerDisabled || send.isPending}
+                  onClick={() => fileInput.current?.click()}
+                  aria-label="Attach a file"
+                  title="Attach a photo, video, audio or document"
+                >
+                  <Icon name="paperclip" size={16} />
+                </button>
+              </>
+            )}
+            <button className="btn btn-primary btn-sm" disabled={!canSend}>
               {send.isPending ? 'Sending…' : 'Send'}
             </button>
           </div>
@@ -268,7 +358,14 @@ export function ConversationView({ conversation }: { conversation: Conversation 
               It goes to {customerName(conversation)} on {PLATFORM_LABELS[conversation.platform]}
               {conversation.kind === 'comment' ? ' as a public comment reply' : ''}. Sent messages cannot be edited.
             </p>
-            <blockquote className="quote">{draft.trim()}</blockquote>
+            {file && (
+              <div className="composer-file" style={{ margin: '14px 0 0' }}>
+                {file.preview ? <img src={file.preview} alt="" /> : <span className="composer-file-icon"><Icon name="paperclip" size={16} /></span>}
+                <span className="truncate small">{file.file.name} · {formatSize(file.file.size)}</span>
+              </div>
+            )}
+            {!textBlockedByFile && draft.trim() && <blockquote className="quote">{draft.trim()}</blockquote>}
+            {(textBlockedByFile || !draft.trim()) && <div style={{ height: 18 }} />}
             <div className="row end">
               <button className="btn btn-ghost" disabled={send.isPending} onClick={() => setConfirming(false)}>Cancel</button>
               <button className="btn btn-primary" disabled={send.isPending} onClick={() => send.mutate()} autoFocus>
@@ -290,5 +387,8 @@ function dayLabel(iso: string): string {
   if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
   return date.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', year: date.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
 }
+
+const formatSize = (bytes: number) =>
+  bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
 const truncate = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
