@@ -1,13 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#24599f"/>
-      <stop offset="1" stop-color="#173f73"/>
-    </linearGradient>
-  </defs>
-  <rect width="1024" height="1024" fill="url(#bg)"/>
-  <path d="M292 230 H732 A80 80 0 0 1 812 310 V610 A80 80 0 0 1 732 690 H492 L352 802 V690 H292 A80 80 0 0 1 212 610 V310 A80 80 0 0 1 292 230 Z" fill="#ffffff"/>
-  <circle cx="392" cy="460" r="46" fill="#2f6fd6"/>
-  <circle cx="512" cy="460" r="46" fill="#c2417e"/>
-  <circle cx="632" cy="460" r="46" fill="#1f9d5c"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><defs><linearGradient id="bg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#24599f"/><stop offset="1" stop-color="#173f73"/></linearGradient></defs><rect width="1024" height="1024" fill="url(#bg)"/><path fill="#fff" d="M292 230 H732 A80 80 0 0 1 812 310 V610 A80 80 0 0 1 732 690 H492 L352 802 V690 H292 A80 80 0 0 1 212 610 V310 A80 80 0 0 1 292 230 Z"/><circle cx="392" cy="460" r="46" fill="#2f6fd6"/><circle cx="512" cy="460" r="46" fill="#c2417e"/><circle cx="632" cy="460" r="46" fill="#1f9d5c"/></svg>
