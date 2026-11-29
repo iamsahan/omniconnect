@@ -100,7 +100,6 @@ export function ConfirmConnectionPage() {
         <p className="tiny muted mt-8">{grantedScopes.join(', ') || 'None reported'}</p>
       </details>
 
-      {confirm.error && <div className="notice notice-error mt-16"><Icon name="alert" size={15} /> {confirm.error.message}</div>}
       <div className="row mt-16">
         <button className="btn btn-primary" disabled={selected.length === 0 || confirm.isPending} onClick={() => confirm.mutate()}>
           {confirm.isPending ? 'Connecting…' : `Connect ${selected.length || ''} selected`}

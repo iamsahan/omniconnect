@@ -5,6 +5,8 @@ import { Avatar } from '../../components/Brand';
 import { Icon } from '../../components/Icon';
 import { checkOutboundFile, kindForMime, OUTBOUND_RULES } from '../../../supabase/functions/_shared/outbound-media';
 import { ApiError, callFunction, rpc } from '../../lib/api';
+import { toastError } from '../../lib/errors';
+import { toast } from '../../lib/toast';
 import { supabase } from '../../lib/supabase';
 import { PLATFORM_LABELS, type Conversation } from '../../lib/types';
 import { useWorkspace } from '../workspaces/WorkspaceLayout';
@@ -28,7 +30,6 @@ export function ConversationView({ conversation }: { conversation: Conversation 
 
   const [draft, setDraft] = useState('');
   const [confirming, setConfirming] = useState(false);
-  const [feedback, setFeedback] = useState<{ kind: 'error' | 'info' | 'warn'; text: string } | null>(null);
   // One idempotency key per draft: retries after a timeout reuse it, so the server never sends twice.
   const operationId = useRef<string>(crypto.randomUUID());
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -72,12 +73,11 @@ export function ConversationView({ conversation }: { conversation: Conversation 
     if (!picked) return;
     const problem = checkOutboundFile(conversation.platform, conversation.kind, { mimeType: picked.type, size: picked.size }, false);
     if (problem) {
-      setFeedback({ kind: 'error', text: problem });
+      toast.error('File not supported', problem);
       if (fileInput.current) fileInput.current.value = '';
       return;
     }
     clearFile();
-    setFeedback(null);
     setFile({ file: picked, preview: picked.type.startsWith('image/') ? URL.createObjectURL(picked) : null });
   };
 
@@ -110,16 +110,17 @@ export function ConversationView({ conversation }: { conversation: Conversation 
         confirmed: true,
       });
     },
+    meta: { silent: true },
     onSuccess: (result) => {
       if (result.status === 'sent') {
         if (!textBlockedByFile) setDraft('');
         clearFile();
         operationId.current = crypto.randomUUID();
-        setFeedback(result.replay ? { kind: 'info', text: 'This reply had already been sent.' } : null);
+        if (result.replay) toast.info('Already sent', 'This reply had been delivered before the connection dropped. It was not sent twice.');
       } else if (result.status === 'uncertain') {
-        setFeedback({ kind: 'warn', text: 'Meta did not confirm this reply. Check the platform before sending again.' });
+        toast.warning('Delivery not confirmed', 'Meta did not confirm this reply. Check the conversation on the platform before sending again.');
       } else if (result.status === 'sending') {
-        setFeedback({ kind: 'info', text: 'This reply is still being sent.' });
+        toast.info('Still sending', 'This reply is already on its way.');
       }
     },
     onError: (error) => {
@@ -128,13 +129,7 @@ export function ConversationView({ conversation }: { conversation: Conversation 
         operationId.current = crypto.randomUUID();
         uploaded.current = null;
       }
-      setFeedback({
-        kind: 'error',
-        text:
-          error instanceof ApiError && error.code === 'network_error'
-            ? 'Network error. Press Send again: it is safe and will not send twice.'
-            : error.message,
-      });
+      toastError(error);
     },
     onSettled: () => {
       setConfirming(false);
@@ -144,24 +139,21 @@ export function ConversationView({ conversation }: { conversation: Conversation 
 
   const resolve = useMutation({
     mutationFn: (delivered: boolean) => rpc('resolve_uncertain_send', { p_operation_id: blockingSend!.id, p_delivered: delivered }),
-    onSuccess: () => {
+    onSuccess: (_data, delivered) => {
       operationId.current = crypto.randomUUID();
-      setFeedback(null);
+      toast.success(delivered ? 'Marked as delivered' : 'Marked as not delivered', delivered ? 'The conversation is unlocked.' : 'You can send the reply again.');
       invalidate();
     },
-    onError: (error) => setFeedback({ kind: 'error', text: error.message }),
   });
 
   const assign = useMutation({
     mutationFn: (assignee: string | null) => rpc('assign_conversation', { p_conversation_id: conversation.id, p_assignee: assignee }),
     onSettled: invalidate,
-    onError: (error) => setFeedback({ kind: 'error', text: error.message }),
   });
 
   const setStatus = useMutation({
     mutationFn: (status: string) => rpc('set_conversation_status', { p_conversation_id: conversation.id, p_status: status }),
     onSettled: invalidate,
-    onError: (error) => setFeedback({ kind: 'error', text: error.message }),
   });
 
   const assignable = (members.data ?? []).filter((m) => m.role !== 'analyst');
@@ -268,12 +260,6 @@ export function ConversationView({ conversation }: { conversation: Conversation 
         </div>
       )}
 
-      {feedback && (
-        <div className={`notice notice-${feedback.kind === 'error' ? 'error' : feedback.kind === 'warn' ? 'warn' : 'info'} thread-notice`} role="alert">
-          <Icon name={feedback.kind === 'info' ? 'check' : 'alert'} size={15} />
-          <span>{feedback.text}</span>
-        </div>
-      )}
 
       <form
         className="composer"

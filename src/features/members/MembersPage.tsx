@@ -1,8 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { Avatar } from '../../components/Brand';
-import { Icon } from '../../components/Icon';
 import { rpc } from '../../lib/api';
+import { toast } from '../../lib/toast';
 import { ROLE_LABELS, type WorkspaceRole } from '../../lib/types';
 import { useMembers } from '../inbox/hooks';
 import { useWorkspace } from '../workspaces/WorkspaceLayout';
@@ -22,26 +22,25 @@ export function MembersPage() {
   const queryClient = useQueryClient();
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<WorkspaceRole>('support_agent');
-  const [error, setError] = useState<string | null>(null);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['members', workspaceId] });
-  const onError = (e: Error) => setError(e.message);
 
   const setMember = useMutation({
     mutationFn: (input: { email: string; role: WorkspaceRole }) =>
       rpc('set_workspace_member', { p_workspace_id: workspaceId, p_email: input.email, p_role: input.role }),
-    onSuccess: () => {
+    onSuccess: (_data, input) => {
       setEmail('');
-      setError(null);
+      toast.success('Team updated', `${input.email} is now ${ROLE_LABELS[input.role]}.`);
       refresh();
     },
-    onError,
   });
 
   const remove = useMutation({
     mutationFn: (memberId: string) => rpc('remove_workspace_member', { p_workspace_id: workspaceId, p_user_id: memberId }),
-    onSuccess: refresh,
-    onError,
+    onSuccess: () => {
+      toast.success('Member removed', 'They no longer have access to this workspace.');
+      refresh();
+    },
   });
 
   function submit(event: FormEvent) {
@@ -59,7 +58,6 @@ export function MembersPage() {
       </header>
 
       <div className="stack-lg">
-        {error && <div className="notice notice-error"><Icon name="alert" size={15} /> {error}</div>}
 
         <div className="panel">
           <table className="table">

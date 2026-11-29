@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MutationCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom';
@@ -12,13 +12,21 @@ import { OverviewPage } from './features/overview/OverviewPage';
 import { MembersPage } from './features/members/MembersPage';
 import { WorkspaceLayout } from './features/workspaces/WorkspaceLayout';
 import { WorkspacesPage } from './features/workspaces/WorkspacesPage';
+import { Toaster } from './components/Toaster';
+import { toastError } from './lib/errors';
 import { ConnectErrorPage, DataDeletionPage, NotFoundPage, PrivacyPage, TermsPage } from './pages/PublicPages';
 import '@fontsource-variable/noto-sans';
 import '@fontsource-variable/plus-jakarta-sans';
 import './styles.css';
 
+// Every failed action reports itself; a mutation opts out with meta: { silent: true } when it shows the error inline.
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 15_000, refetchOnWindowFocus: true, retry: 1 } },
+  mutationCache: new MutationCache({
+    onError: (error, _variables, _context, mutation) => {
+      if (!mutation.meta?.silent) toastError(error);
+    },
+  }),
 });
 
 const router = createBrowserRouter([
@@ -50,6 +58,7 @@ createRoot(document.getElementById('root')!).render(
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <RouterProvider router={router} />
+        <Toaster />
       </AuthProvider>
     </QueryClientProvider>
   </StrictMode>,

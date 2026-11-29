@@ -43,14 +43,17 @@ const RPC_MESSAGES: Record<string, string> = {
   invalid_assignee: 'Analysts cannot be assigned conversations.',
   invalid_workspace_name: 'Workspace names must be 2 to 80 characters.',
   operation_not_uncertain: 'This reply was already resolved.',
+  invalid_status: 'That status is not available.',
+  conversation_not_found: 'This conversation no longer exists or you lost access to it.',
 };
 
 export function rpcMessage(error: { message: string }): string {
   return RPC_MESSAGES[error.message] ?? error.message;
 }
 
+// Database functions raise short codes (e.g. "last_admin"); keep the code for titles and a readable message.
 export async function rpc<T = void>(name: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.rpc(name, args);
-  if (error) throw new Error(rpcMessage(error));
+  if (error) throw new ApiError(rpcMessage(error), /^[a-z_]+$/.test(error.message) ? error.message : 'rpc_error', 400);
   return data as T;
 }

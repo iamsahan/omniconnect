@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { FacebookIcon, InstagramIcon, PlatformIcon, WhatsAppIcon } from '../../components/Brand';
 import { Icon } from '../../components/Icon';
 import { callFunction } from '../../lib/api';
+import { toastError } from '../../lib/errors';
+import { toast } from '../../lib/toast';
 import { supabase } from '../../lib/supabase';
 import { PLATFORM_LABELS, type ConnectedAccount } from '../../lib/types';
 import { useWorkspace } from '../workspaces/WorkspaceLayout';
@@ -20,7 +22,7 @@ const CALLBACK_ERRORS: Record<string, string> = {
   meta_rate_limit: 'Meta is rate limiting requests. Wait a minute and try again.',
 };
 
-type Run = (key: string, action: () => Promise<string | void>) => Promise<void>;
+type Run = (key: string, action: () => Promise<string | void>, successTitle?: string) => Promise<void>;
 
 export function useAccounts(workspaceId: string) {
   return useQuery({
@@ -42,26 +44,27 @@ export function ChannelsPage() {
   const queryClient = useQueryClient();
   const accounts = useAccounts(workspaceId);
   const [params, setParams] = useSearchParams();
-  const [message, setMessage] = useState<{ kind: 'error' | 'success'; text: string } | null>(() => {
-    const code = params.get('error');
-    if (code) return { kind: 'error', text: CALLBACK_ERRORS[code] ?? `Connection failed (${code}). Try again.` };
-    if (params.get('connected')) return { kind: 'success', text: `Connected ${params.get('connected')} account(s).` };
-    return null;
-  });
   const [busy, setBusy] = useState<string | null>(null);
+
+  // Results of the Meta redirect flow arrive as query parameters; show them once, then clean the URL.
+  useEffect(() => {
+    const code = params.get('error');
+    const connected = params.get('connected');
+    if (code) toast.error('Channel not connected', CALLBACK_ERRORS[code] ?? `Meta returned "${code}". Start the connection again.`);
+    else if (connected) toast.success('Channel connected', `${connected} account${connected === '1' ? '' : 's'} added. Recent messages are importing in the background.`);
+    if (code || connected) setParams({}, { replace: true });
+  }, [params, setParams]);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['accounts', workspaceId] });
 
-  const run: Run = async (key, action) => {
+  const run: Run = async (key, action, successTitle) => {
     setBusy(key);
-    setMessage(null);
-    if (params.size) setParams({}, { replace: true });
     try {
       const text = await action();
-      if (text) setMessage({ kind: 'success', text });
+      if (text) toast.success(successTitle ?? 'Done', text);
       await refresh();
     } catch (error) {
-      setMessage({ kind: 'error', text: error instanceof Error ? error.message : 'Something went wrong.' });
+      toastError(error);
     } finally {
       setBusy(null);
     }
@@ -86,14 +89,14 @@ export function ChannelsPage() {
         state: start.state,
         ...signup,
       });
-      return `Connected WhatsApp number ${result.displayName}.`;
-    });
+      return `${result.displayName} is ready to send and receive messages.`;
+    }, 'WhatsApp connected');
 
   const connectSandbox = () =>
     run('sandbox', async () => {
       const result = await callFunction<{ displayName: string }>('whatsapp-connect', { action: 'sandbox', workspaceId });
-      return `Connected Meta sandbox test number ${result.displayName}.`;
-    });
+      return `Meta test number ${result.displayName} is connected. Message it from a phone on its recipient list.`;
+    }, 'Sandbox number connected');
 
   const connected = accounts.data?.filter((a) => a.status !== 'disconnected') ?? [];
 
@@ -110,13 +113,6 @@ export function ChannelsPage() {
       </header>
 
       <div className="stack-lg">
-        {message && (
-          <div className={`notice ${message.kind === 'error' ? 'notice-error' : 'notice-success'}`} role={message.kind === 'error' ? 'alert' : 'status'}>
-            <Icon name={message.kind === 'error' ? 'alert' : 'check'} size={15} />
-            <span>{message.text}</span>
-          </div>
-        )}
-
         <section>
           <div className="section-title">
             <h2>Connect a channel</h2>
@@ -209,6 +205,7 @@ function AccountRow({ account, busy, run }: { account: ConnectedAccount; busy: s
   const { workspaceId, can } = useWorkspace();
   const disconnect = useMutation({
     mutationFn: () => callFunction('channel-connect', { action: 'disconnect', workspaceId, accountId: account.id }),
+    meta: { silent: true },
   });
 
   const needsRegistration =
@@ -217,8 +214,8 @@ function AccountRow({ account, busy, run }: { account: ConnectedAccount; busy: s
   const register = () =>
     run(`register-${account.id}`, async () => {
       await callFunction('whatsapp-connect', { action: 'register', workspaceId, accountId: account.id });
-      return `${account.display_name} is registered and can now send and receive messages.`;
-    });
+      return `${account.display_name} can now send and receive messages.`;
+    }, 'Number registered');
 
   const sync = () =>
     run(`sync-${account.id}`, async () => {
@@ -228,8 +225,8 @@ function AccountRow({ account, busy, run }: { account: ConnectedAccount; busy: s
       );
       if (!result.supported) return result.message;
       const names = result.named ? `, ${result.named} customer name${result.named === 1 ? '' : 's'} added` : '';
-      return `Synced ${account.display_name}: ${result.inserted} new of ${result.fetched} fetched${names}.`;
-    });
+      return `${result.inserted} new of ${result.fetched} messages imported${names}.`;
+    }, `${account.display_name} synced`);
 
   const status =
     account.status === 'connected'
@@ -274,8 +271,8 @@ function AccountRow({ account, busy, run }: { account: ConnectedAccount; busy: s
                 if (window.confirm(`Disconnect ${account.display_name}? Its stored access token will be deleted.`)) {
                   run(`disconnect-${account.id}`, async () => {
                     await disconnect.mutateAsync();
-                    return `${account.display_name} disconnected.`;
-                  });
+                    return 'Its access token was deleted. Reconnect it any time from this page.';
+                  }, `${account.display_name} disconnected`);
                 }
               }}
             >

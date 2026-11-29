@@ -98,7 +98,6 @@ export function WorkspacesPage() {
               <Icon name="plus" size={14} /> Create
             </button>
           </form>
-          {create.error && <div className="notice notice-error" style={{ margin: '0 20px 20px' }}>{create.error.message}</div>}
         </div>
       </div>
     </main>
