@@ -84,6 +84,16 @@ export function jsonHandler(name: string, handler: (request: Request, requestId:
         log('warn', `${name}.rejected`, { requestId, status: error.status, code: error.code });
         return json(request, { error: { code: error.code, message: error.message, ...error.details }, requestId }, error.status);
       }
+      // Meta Graph errors are actionable for admins (permissions, wrong IDs), so pass their message through.
+      if (error instanceof Error && error.name === 'GraphError') {
+        const graphError = error as Error & { kind?: string; code?: number };
+        log('warn', `${name}.meta_error`, { requestId, kind: graphError.kind, code: graphError.code, error: error.message });
+        return json(
+          request,
+          { error: { code: `meta_${graphError.kind ?? 'error'}`, message: `Meta returned an error: ${error.message}` }, requestId },
+          502,
+        );
+      }
       log('error', `${name}.failed`, { requestId, error: error instanceof Error ? error.message : String(error) });
       return json(request, { error: { code: 'internal_error', message: 'Something went wrong. Try again.' }, requestId }, 500);
     }
