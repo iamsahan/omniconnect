@@ -60,7 +60,7 @@ export function MembersPage() {
       <div className="stack-lg">
 
         <div className="panel">
-          <table className="table">
+          <table className="table members-table">
             <thead>
               <tr>
                 <th>Member</th>
@@ -83,7 +83,7 @@ export function MembersPage() {
                       </div>
                     </div>
                   </td>
-                  <td>
+                  <td className="role-cell">
                     {can.manageMembers ? (
                       <select
                         className="select-sm"

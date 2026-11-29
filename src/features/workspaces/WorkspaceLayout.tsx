@@ -1,5 +1,5 @@
-import { createContext, useContext } from 'react';
-import { Link, NavLink, Navigate, Outlet, useParams } from 'react-router-dom';
+import { createContext, useContext, useEffect, useState } from 'react';
+import { Link, NavLink, Navigate, Outlet, useLocation, useMatch, useParams } from 'react-router-dom';
 import { Icon, LogoMark, type IconName } from '../../components/Icon';
 import { ThemeSwitch } from '../../components/ThemeSwitch';
 import { supabase } from '../../lib/supabase';
@@ -52,6 +52,10 @@ export function WorkspaceLayout() {
   const { workspaceId } = useParams();
   const { session } = useAuth();
   const workspaces = useMyWorkspaces();
+  const inThread = Boolean(useMatch('/w/:workspaceId/inbox/:conversationId'));
+  const location = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => setMenuOpen(false), [location.pathname]);
 
   if (workspaces.isLoading) return <div className="full-center muted">Loading workspace…</div>;
   const membership = workspaces.data?.find((m) => m.workspaces?.id === workspaceId);
@@ -67,7 +71,28 @@ export function WorkspaceLayout() {
 
   return (
     <WorkspaceContext.Provider value={value}>
-      <div className="shell">
+      <div className={`shell ${inThread ? 'in-thread' : ''}`}>
+        <header className="mobile-top">
+          <Link to="/" className="mobile-top-brand" aria-label="Switch workspace"><LogoMark size={28} /></Link>
+          <Link to="/" className="mobile-top-ws">
+            <span className="truncate">{value.workspaceName}</span>
+            <span className="tiny muted">{ROLE_LABELS[value.role]}</span>
+          </Link>
+          <button className="icon-btn" aria-label="Account menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((o) => !o)}>
+            <Icon name={menuOpen ? 'close' : 'menu'} size={20} />
+          </button>
+          {menuOpen && (
+            <>
+              <div className="menu-scrim" onClick={() => setMenuOpen(false)} />
+              <div className="mobile-menu" role="menu">
+                <div className="tiny muted truncate">{session.user.email}</div>
+                <div className="mobile-menu-row"><span className="small">Theme</span><ThemeSwitch /></div>
+                <Link to="/" className="mobile-menu-item" role="menuitem"><Icon name="channels" size={16} /> Switch workspace</Link>
+                <button className="mobile-menu-item" role="menuitem" onClick={() => supabase.auth.signOut()}><Icon name="logout" size={16} /> Sign out</button>
+              </div>
+            </>
+          )}
+        </header>
         <aside className="sidebar">
           <Link to="/" className="brand"><LogoMark size={24} /> OmniConnect</Link>
           <div className="workspace-card">
@@ -95,6 +120,14 @@ export function WorkspaceLayout() {
         <main className="main">
           <Outlet />
         </main>
+        <nav className="tabbar" aria-label="Workspace">
+          {NAV.map((item) => (
+            <NavLink key={item.to} to={item.to}>
+              <Icon name={item.icon} size={21} />
+              <span>{item.label}</span>
+            </NavLink>
+          ))}
+        </nav>
       </div>
     </WorkspaceContext.Provider>
   );
