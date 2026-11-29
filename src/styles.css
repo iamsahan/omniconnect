@@ -180,6 +180,7 @@ textarea { width: 100%; resize: vertical; }
 .bubble.inbound { background: var(--surface); border: 1px solid var(--border); align-self: flex-start; }
 .bubble.outbound { background: var(--primary); color: var(--primary-text); align-self: flex-end; }
 .bubble .meta { font-size: 0.72rem; opacity: 0.75; margin-top: 0.2rem; }
+.bubble .delivery-error { opacity: 1; font-weight: 600; }
 .thread > .alert { margin: 0.5rem 1.25rem; }
 .composer { border-top: 1px solid var(--border); background: var(--surface); padding: 0.75rem 1.25rem; display: flex; flex-direction: column; gap: 0.5rem; }
 .window-indicator { font-size: 0.78rem; color: var(--ok); font-weight: 600; }

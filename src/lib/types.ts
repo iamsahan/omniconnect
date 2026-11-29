@@ -57,6 +57,7 @@ export interface Message {
   sender_name: string | null;
   sent_at: string;
   delivery_status: 'sent' | 'delivered' | 'read' | 'failed' | null;
+  delivery_error: string | null;
   sent_by: string | null;
 }
 

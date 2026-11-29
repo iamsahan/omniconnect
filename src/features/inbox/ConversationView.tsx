@@ -160,6 +160,7 @@ export function ConversationView({ conversation }: { conversation: Conversation 
               {formatTime(m.sent_at)}
               {m.direction === 'outbound' && m.delivery_status && m.delivery_status !== 'sent' ? ` · ${m.delivery_status}` : ''}
             </div>
+            {m.delivery_status === 'failed' && m.delivery_error && <div className="meta delivery-error">Not delivered: {m.delivery_error}</div>}
           </div>
         ))}
         <div ref={bottomRef} />

@@ -25,6 +25,7 @@ export interface StatusEvent {
   accountExternalId: string;
   externalMessageId: string;
   status: 'sent' | 'delivered' | 'read' | 'failed';
+  error: string | null;
 }
 
 export type NormalizedEvent = MessageEvent | StatusEvent;
@@ -166,6 +167,9 @@ function parseWhatsApp(entry: Json): NormalizedEvent[] {
         accountExternalId: String(phoneNumberId),
         externalMessageId: String(status.id),
         status: status.status,
+        error: status.errors?.[0]
+          ? `${status.errors[0].code}: ${status.errors[0].error_data?.details ?? status.errors[0].title ?? status.errors[0].message ?? 'Delivery failed'}`
+          : null,
       });
     }
   }

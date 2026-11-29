@@ -24,8 +24,19 @@ describe('parseWebhook', () => {
         customerName: 'Nimal', externalMessageId: 'wamid.1', direction: 'inbound', body: 'Hi',
         sentAt: new Date(1764400000 * 1000).toISOString(),
       }),
-      { type: 'status', platform: 'whatsapp', accountExternalId: '555', externalMessageId: 'wamid.out', status: 'delivered' },
+      { type: 'status', platform: 'whatsapp', accountExternalId: '555', externalMessageId: 'wamid.out', status: 'delivered', error: null },
     ]);
+  });
+
+  it('keeps the reason for a failed WhatsApp delivery', () => {
+    const [event] = parseWebhook({
+      object: 'whatsapp_business_account',
+      entry: [{ changes: [{ field: 'messages', value: {
+        metadata: { phone_number_id: '555' },
+        statuses: [{ id: 'wamid.x', status: 'failed', errors: [{ code: 131037, title: 'Display name approval needed', error_data: { details: 'Display name is not approved' } }] }],
+      } }] }],
+    });
+    expect(event).toMatchObject({ type: 'status', status: 'failed', error: '131037: Display name is not approved' });
   });
 
   it('parses Messenger messages and treats echoes as outbound to the customer', () => {

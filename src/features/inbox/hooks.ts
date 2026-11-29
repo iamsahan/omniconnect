@@ -26,7 +26,7 @@ export function useMessages(conversationId: string | undefined) {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('messages')
-        .select('id, conversation_id, external_message_id, direction, body, content_type, sender_name, sent_at, delivery_status, sent_by')
+        .select('id, conversation_id, external_message_id, direction, body, content_type, sender_name, sent_at, delivery_status, delivery_error, sent_by')
         .eq('conversation_id', conversationId!)
         .order('sent_at')
         .limit(500);

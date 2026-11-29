@@ -48,6 +48,7 @@ async function applyEvents(events: NormalizedEvent[]): Promise<{ inserted: numbe
             p_account_id: accountId,
             p_external_message_id: event.externalMessageId,
             p_status: event.status,
+            p_error: event.error,
           }),
           'Updating delivery status',
         );
