@@ -2,7 +2,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { callFunction } from '../../lib/api';
-import { PLATFORM_LABELS, type Platform } from '../../lib/types';
+import { PlatformIcon } from '../../components/Brand';
+import { Icon } from '../../components/Icon';
+import type { Platform } from '../../lib/types';
 import { useWorkspace } from '../workspaces/WorkspaceLayout';
 
 interface PendingAsset {
@@ -52,49 +54,58 @@ export function ConfirmConnectionPage() {
   if (pending.isLoading) return <div className="page muted">Loading the accounts Meta shared…</div>;
   if (pending.error || !pending.data) {
     return (
-      <div className="page">
-        <p className="alert alert-error">{pending.error?.message ?? 'This request is no longer available.'}</p>
-        <Link to={`/w/${workspaceId}/channels`} className="btn btn-secondary">Back to channels</Link>
+      <div className="page stack-lg">
+        <div className="notice notice-error"><Icon name="alert" size={15} /> {pending.error?.message ?? 'This request is no longer available.'}</div>
+        <div><Link to={`/w/${workspaceId}/channels`} className="btn btn-secondary">Back to channels</Link></div>
       </div>
     );
   }
 
   const { platform, assets, grantedScopes } = pending.data;
   return (
-    <div className="page narrow-page">
-      <h1>Confirm {PLATFORM_LABELS[platform]} accounts</h1>
-      <p className="muted small">
-        Meta shared these {platform === 'instagram' ? 'Instagram professional accounts' : 'Pages'} with OmniConnect. Choose which ones
-        this workspace may read and reply for.
-      </p>
+    <div className="page" style={{ maxWidth: 680 }}>
+      <header className="page-header">
+        <div>
+          <h1>Choose {platform === 'instagram' ? 'Instagram accounts' : 'Facebook Pages'}</h1>
+          <p>Meta shared these with OmniConnect. Select the ones this workspace can read and reply for. Nothing is connected until you confirm.</p>
+        </div>
+      </header>
 
-      <ul className="list">
+      <div className="panel">
+        <div className="panel-header">
+          <label className="row small" style={{ cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={selected.length === assets.length && assets.length > 0}
+              onChange={() => setSelected(selected.length === assets.length ? [] : assets.map((a) => a.id))}
+            />
+            Select all
+          </label>
+          <span className="tiny muted">{selected.length} of {assets.length} selected</span>
+        </div>
         {assets.map((asset) => (
-          <li key={asset.id}>
-            <label className="check-row">
-              <input type="checkbox" checked={selected.includes(asset.id)} onChange={() => toggle(asset.id)} />
-              <span className="grow">
-                <strong>{asset.name}</strong>
-                <span className="tiny muted block">
-                  {asset.pageName ? `Linked Page: ${asset.pageName} · ` : ''}ID {asset.id}
-                </span>
-              </span>
-            </label>
-          </li>
+          <label key={asset.id} className="panel-row" style={{ cursor: 'pointer' }}>
+            <input type="checkbox" checked={selected.includes(asset.id)} onChange={() => toggle(asset.id)} />
+            <PlatformIcon platform={platform} />
+            <span className="grow min0 stack">
+              <span className="truncate" style={{ fontWeight: 600 }}>{asset.name}</span>
+              <span className="tiny muted">{asset.pageName ? `Linked Page: ${asset.pageName} · ` : ''}ID {asset.id}</span>
+            </span>
+          </label>
         ))}
-      </ul>
+      </div>
 
-      <details className="small">
-        <summary>Permissions granted ({grantedScopes.length})</summary>
-        <p className="tiny muted">{grantedScopes.join(', ') || 'None reported'}</p>
+      <details className="small mt-16">
+        <summary className="muted" style={{ cursor: 'pointer' }}>Permissions granted ({grantedScopes.length})</summary>
+        <p className="tiny muted mt-8">{grantedScopes.join(', ') || 'None reported'}</p>
       </details>
 
-      {confirm.error && <p className="alert alert-error">{confirm.error.message}</p>}
-      <div className="row gap">
+      {confirm.error && <div className="notice notice-error mt-16"><Icon name="alert" size={15} /> {confirm.error.message}</div>}
+      <div className="row mt-16">
         <button className="btn btn-primary" disabled={selected.length === 0 || confirm.isPending} onClick={() => confirm.mutate()}>
           {confirm.isPending ? 'Connecting…' : `Connect ${selected.length || ''} selected`}
         </button>
-        <Link to={`/w/${workspaceId}/channels`} className="btn btn-secondary">Cancel</Link>
+        <Link to={`/w/${workspaceId}/channels`} className="btn btn-ghost">Cancel</Link>
       </div>
     </div>
   );

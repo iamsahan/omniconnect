@@ -17,14 +17,16 @@ export function AuthCallbackPage() {
 
   if (error || (timedOut && !loading && !session)) {
     return (
-      <main className="page-center">
-        <div className="card narrow">
-          <h1>Sign-in did not complete</h1>
-          <p className="muted">{error ?? 'The sign-in link expired or was cancelled.'}</p>
-          <Link className="btn btn-primary" to="/login">Back to sign in</Link>
+      <main className="auth">
+        <div className="auth-card card">
+          <div className="card-body stack">
+            <h1>Sign-in did not complete</h1>
+            <p className="muted">{error ?? 'The sign-in link expired or was cancelled.'}</p>
+            <Link className="btn btn-primary mt-16" to="/login">Back to sign in</Link>
+          </div>
         </div>
       </main>
     );
   }
-  return <div className="page-center muted">Signing you in…</div>;
+  return <div className="full-center muted">Signing you in…</div>;
 }

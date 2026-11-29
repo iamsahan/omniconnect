@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { z } from 'zod';
+import { FacebookIcon } from '../../components/Brand';
+import { Icon, LogoMark } from '../../components/Icon';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from './AuthProvider';
 
@@ -63,65 +65,82 @@ export function LoginPage() {
     if (oauthError) setError(oauthError.message);
   }
 
+  const switchMode = () => {
+    setMode(mode === 'sign_in' ? 'sign_up' : 'sign_in');
+    setError(null);
+    setNotice(null);
+  };
+
   return (
-    <main className="auth-page">
-      <section className="auth-card" aria-labelledby="auth-title">
-        <div className="brand">OmniConnect</div>
-        <h1 id="auth-title">{mode === 'sign_in' ? 'Sign in to your workspace' : 'Create your account'}</h1>
-        <p className="muted small">This signs you in to OmniConnect. You will connect business Pages and numbers later, inside a workspace.</p>
+    <main className="auth">
+      <div className="auth-card">
+        <div className="card">
+          <div className="card-body">
+            <span className="brand"><LogoMark size={26} /> OmniConnect</span>
+            <div className="auth-head">
+              <h1>{mode === 'sign_in' ? 'Sign in' : 'Create your account'}</h1>
+              <p className="muted small">One inbox for Facebook, Instagram and WhatsApp.</p>
+            </div>
 
-        <button type="button" className="btn btn-facebook btn-block" onClick={continueWithFacebook}>
-          <FacebookIcon /> Continue with Facebook
-        </button>
+            <button type="button" className="btn btn-facebook btn-lg btn-block" onClick={continueWithFacebook}>
+              <FacebookIcon /> Continue with Facebook
+            </button>
 
-        <div className="divider"><span>or use email</span></div>
+            <div className="divider">or with email</div>
 
-        <form onSubmit={submit} noValidate>
-          {mode === 'sign_up' && (
-            <label className="field">
-              <span>Full name</span>
-              <input name="fullName" autoComplete="name" />
-            </label>
-          )}
-          <label className="field">
-            <span>Email</span>
-            <input name="email" type="email" autoComplete="email" required />
-          </label>
-          <label className="field">
-            <span>Password</span>
-            <input
-              name="password"
-              type="password"
-              autoComplete={mode === 'sign_in' ? 'current-password' : 'new-password'}
-              minLength={8}
-              required
-            />
-          </label>
-          {error && <p className="alert alert-error" role="alert">{error}</p>}
-          {notice && <p className="alert alert-info" role="status">{notice}</p>}
-          <button className="btn btn-primary btn-block" disabled={busy}>
-            {busy ? 'Please wait…' : mode === 'sign_in' ? 'Sign in' : 'Create account'}
-          </button>
-        </form>
+            <form onSubmit={submit} noValidate>
+              {mode === 'sign_up' && (
+                <label className="field">
+                  <span>Full name</span>
+                  <input name="fullName" autoComplete="name" />
+                </label>
+              )}
+              <label className="field">
+                <span>Email</span>
+                <input name="email" type="email" autoComplete="email" required />
+              </label>
+              <label className="field">
+                <span>Password</span>
+                <input
+                  name="password"
+                  type="password"
+                  autoComplete={mode === 'sign_in' ? 'current-password' : 'new-password'}
+                  minLength={8}
+                  required
+                />
+              </label>
+              {error && (
+                <div className="notice notice-error" role="alert" style={{ marginBottom: 14 }}>
+                  <Icon name="alert" size={15} /> {error}
+                </div>
+              )}
+              {notice && (
+                <div className="notice notice-info" role="status" style={{ marginBottom: 14 }}>
+                  {notice}
+                </div>
+              )}
+              <button className="btn btn-primary btn-lg btn-block" disabled={busy}>
+                {busy ? 'Please wait…' : mode === 'sign_in' ? 'Sign in' : 'Create account'}
+              </button>
+            </form>
 
-        <p className="small center">
-          {mode === 'sign_in' ? 'New here? ' : 'Already have an account? '}
-          <button type="button" className="link" onClick={() => setMode(mode === 'sign_in' ? 'sign_up' : 'sign_in')}>
-            {mode === 'sign_in' ? 'Create an account' : 'Sign in'}
-          </button>
+            <p className="auth-foot">
+              {mode === 'sign_in' ? 'New to OmniConnect? ' : 'Already have an account? '}
+              <button type="button" className="link-button" onClick={switchMode}>
+                {mode === 'sign_in' ? 'Create an account' : 'Sign in'}
+              </button>
+            </p>
+          </div>
+        </div>
+        <p className="tiny muted center mt-16">
+          Signing in identifies you. Business Pages and numbers are connected separately inside a workspace.
         </p>
-        <p className="tiny center muted">
-          <Link to="/privacy">Privacy</Link> · <Link to="/terms">Terms</Link> · <Link to="/data-deletion">Data deletion</Link>
-        </p>
-      </section>
+        <nav className="legal-links">
+          <Link to="/privacy">Privacy</Link>
+          <Link to="/terms">Terms</Link>
+          <Link to="/data-deletion">Data deletion</Link>
+        </nav>
+      </div>
     </main>
-  );
-}
-
-export function FacebookIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-      <path fill="currentColor" d="M24 12a12 12 0 1 0-13.9 11.9v-8.4h-3V12h3V9.4c0-3 1.8-4.7 4.5-4.7 1.3 0 2.7.2 2.7.2v3h-1.5c-1.5 0-2 .9-2 1.9V12h3.4l-.5 3.5h-2.9v8.4A12 12 0 0 0 24 12z" />
-    </svg>
   );
 }

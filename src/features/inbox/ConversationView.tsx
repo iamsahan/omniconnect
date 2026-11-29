@@ -1,10 +1,12 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Avatar } from '../../components/Brand';
+import { Icon } from '../../components/Icon';
 import { ApiError, callFunction, rpc } from '../../lib/api';
 import { PLATFORM_LABELS, type Conversation } from '../../lib/types';
 import { useWorkspace } from '../workspaces/WorkspaceLayout';
-import { formatTime } from './InboxPage';
+import { customerName } from './InboxPage';
 import { replyWindow, useMembers, useMessages, useNow, useOpenSends } from './hooks';
 
 type SendResult = { operationId: string; status: 'sent' | 'failed' | 'uncertain' | 'sending'; replay?: boolean };
@@ -110,12 +112,23 @@ export function ConversationView({ conversation }: { conversation: Conversation 
   const assigneeName = members.data?.find((m) => m.user_id === conversation.assigned_to);
   const composerDisabled = !canReply || !window24h.open || Boolean(blockingSend);
 
+  const statusOptions = (
+    <>
+      <option value="open">Open</option>
+      <option value="pending">Pending</option>
+      <option value="resolved">Resolved</option>
+    </>
+  );
+
   return (
     <div className="thread">
       <header className="thread-header">
-        <Link to={`/w/${workspaceId}/inbox`} className="link show-mobile">← Back</Link>
+        <Link to={`/w/${workspaceId}/inbox`} className="btn btn-ghost btn-sm show-mobile" aria-label="Back to conversations">
+          <Icon name="arrowLeft" size={15} />
+        </Link>
+        <Avatar name={customerName(conversation)} platform={conversation.platform} />
         <div className="grow min0">
-          <h2 className="ellipsis">{conversation.customer_name ?? conversation.customer_external_id ?? 'Customer'}</h2>
+          <h2 className="truncate">{customerName(conversation)}</h2>
           <div className="tiny muted">
             {PLATFORM_LABELS[conversation.platform]} {conversation.kind === 'comment' ? 'comment' : 'message'}
             {conversation.context.permalink && (
@@ -123,76 +136,83 @@ export function ConversationView({ conversation }: { conversation: Conversation 
             )}
           </div>
         </div>
-        <div className="row gap wrap">
+        <div className="row wrap">
           {can.assignAny ? (
-            <select
-              aria-label="Assignee"
-              value={conversation.assigned_to ?? ''}
-              onChange={(e) => assign.mutate(e.target.value || null)}
-            >
+            <select className="select-sm" aria-label="Assignee" value={conversation.assigned_to ?? ''} onChange={(e) => assign.mutate(e.target.value || null)}>
               <option value="">Unassigned</option>
               {assignable.map((m) => (
-                <option key={m.user_id} value={m.user_id}>{m.display_name || m.email}</option>
+                <option key={m.user_id} value={m.user_id}>{m.user_id === userId ? 'Me' : m.display_name || m.email}</option>
               ))}
             </select>
           ) : role === 'support_agent' && !conversation.assigned_to ? (
-            <button className="btn btn-secondary btn-small" onClick={() => assign.mutate(userId)}>Assign to me</button>
+            <button className="btn btn-secondary btn-sm" onClick={() => assign.mutate(userId)}>Assign to me</button>
           ) : (
-            <span className="small muted">{assigneeName ? `Assigned to ${assigneeName.display_name || assigneeName.email}` : 'Unassigned'}</span>
+            <span className="small muted">{assigneeName ? `Assigned to ${assigneeName.user_id === userId ? 'you' : assigneeName.display_name || assigneeName.email}` : 'Unassigned'}</span>
           )}
-          {canReply && (
-            <select aria-label="Status" value={conversation.status} onChange={(e) => setStatus.mutate(e.target.value)}>
-              <option value="open">Open</option>
-              <option value="pending">Pending</option>
-              <option value="resolved">Resolved</option>
+          {canReply ? (
+            <select className="select-sm" aria-label="Status" value={conversation.status} onChange={(e) => setStatus.mutate(e.target.value)}>
+              {statusOptions}
             </select>
+          ) : (
+            <span className="badge">{conversation.status}</span>
           )}
         </div>
       </header>
 
       <div className="messages" aria-live="polite">
-        {messages.isLoading && <p className="muted">Loading messages…</p>}
-        {messages.data?.map((m) => (
-          <div key={m.id} className={`bubble ${m.direction}`}>
-            {m.body || <em className="muted">[{m.content_type}]</em>}
-            <div className="meta">
-              {m.direction === 'inbound' && m.sender_name ? `${m.sender_name} · ` : ''}
-              {formatTime(m.sent_at)}
-              {m.direction === 'outbound' && m.delivery_status && m.delivery_status !== 'sent' ? ` · ${m.delivery_status}` : ''}
-            </div>
-            {m.delivery_status === 'failed' && m.delivery_error && <div className="meta delivery-error">Not delivered: {m.delivery_error}</div>}
-          </div>
-        ))}
+        {messages.isLoading && <p className="muted center">Loading messages…</p>}
+        {messages.data?.map((m, index) => {
+          const day = new Date(m.sent_at).toDateString();
+          const showDay = index === 0 || new Date(messages.data![index - 1].sent_at).toDateString() !== day;
+          return (
+            <Fragment key={m.id}>
+              {showDay && <div className="day-label">{dayLabel(m.sent_at)}</div>}
+              <div className={`bubble ${m.direction}`}>
+                {m.body || <em className="muted">[{m.content_type}]</em>}
+                <div className="meta">
+                  {m.direction === 'inbound' && m.sender_name ? `${m.sender_name} · ` : ''}
+                  {new Date(m.sent_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  {m.direction === 'outbound' && m.delivery_status && m.delivery_status !== 'sent' ? ` · ${m.delivery_status}` : ''}
+                </div>
+                {m.delivery_status === 'failed' && m.delivery_error && <div className="delivery-error">Not delivered: {m.delivery_error}</div>}
+              </div>
+            </Fragment>
+          );
+        })}
         <div ref={bottomRef} />
       </div>
 
       {blockingSend && (
-        <div className={`alert ${blockingSend.status === 'uncertain' ? 'alert-warn' : 'alert-info'}`} role="status">
-          {blockingSend.status === 'sending' ? (
-            <>A reply is being sent…</>
-          ) : (
-            <>
-              <strong>Reply outcome unknown.</strong> “{truncate(blockingSend.body, 80)}” timed out before Meta confirmed it. It may
-              or may not have been delivered, so OmniConnect will not resend it automatically. Check the conversation on{' '}
-              {PLATFORM_LABELS[conversation.platform]}.
-              {can.resolveUncertain ? (
-                <div className="row gap top-gap">
-                  <button className="btn btn-secondary btn-small" disabled={resolve.isPending} onClick={() => resolve.mutate(true)}>
-                    It was delivered
-                  </button>
-                  <button className="btn btn-secondary btn-small" disabled={resolve.isPending} onClick={() => resolve.mutate(false)}>
-                    It was not delivered
-                  </button>
-                </div>
-              ) : (
-                <div className="tiny">Ask an admin or marketing member to resolve it.</div>
-              )}
-            </>
-          )}
+        <div className={`notice ${blockingSend.status === 'uncertain' ? 'notice-warn' : 'notice-info'} thread-notice`} role="status">
+          <Icon name="alert" size={15} />
+          <div className="grow">
+            {blockingSend.status === 'sending' ? (
+              'A reply is being sent…'
+            ) : (
+              <>
+                <strong>Reply outcome unknown.</strong> “{truncate(blockingSend.body, 80)}” timed out before Meta confirmed it. It may or
+                may not have been delivered, so it will not be resent automatically. Check the conversation on{' '}
+                {PLATFORM_LABELS[conversation.platform]}.
+                {can.resolveUncertain ? (
+                  <div className="row mt-8">
+                    <button className="btn btn-secondary btn-sm" disabled={resolve.isPending} onClick={() => resolve.mutate(true)}>It was delivered</button>
+                    <button className="btn btn-secondary btn-sm" disabled={resolve.isPending} onClick={() => resolve.mutate(false)}>It was not delivered</button>
+                  </div>
+                ) : (
+                  <div className="tiny mt-8">Ask an admin or marketing member to resolve it.</div>
+                )}
+              </>
+            )}
+          </div>
         </div>
       )}
 
-      {feedback && <div className={`alert alert-${feedback.kind}`} role="alert">{feedback.text}</div>}
+      {feedback && (
+        <div className={`notice notice-${feedback.kind === 'error' ? 'error' : feedback.kind === 'warn' ? 'warn' : 'info'} thread-notice`} role="alert">
+          <Icon name={feedback.kind === 'info' ? 'check' : 'alert'} size={15} />
+          <span>{feedback.text}</span>
+        </div>
+      )}
 
       <form
         className="composer"
@@ -201,10 +221,12 @@ export function ConversationView({ conversation }: { conversation: Conversation 
           if (draft.trim()) setConfirming(true);
         }}
       >
-        <div className={`window-indicator ${window24h.open ? '' : 'closed'}`}>{window24h.label}</div>
         <textarea
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && draft.trim() && !composerDisabled) setConfirming(true);
+          }}
           placeholder={
             !canReply
               ? role === 'analyst'
@@ -212,31 +234,38 @@ export function ConversationView({ conversation }: { conversation: Conversation 
                 : 'Assign this conversation to yourself to reply.'
               : !window24h.open
                 ? 'The customer must message you before you can reply.'
-                : 'Write a reply…'
+                : conversation.kind === 'comment'
+                  ? 'Write a public reply…'
+                  : 'Write a reply…'
           }
           maxLength={4096}
           rows={3}
           disabled={composerDisabled}
         />
-        <div className="row spread">
-          <span className="tiny muted">{draft.length}/4096</span>
-          <button className="btn btn-primary" disabled={composerDisabled || !draft.trim() || send.isPending}>
-            {send.isPending ? 'Sending…' : 'Send'}
-          </button>
+        <div className="composer-footer">
+          <span className={`window ${window24h.open ? '' : 'closed'}`}>
+            <span className="dot" /> {window24h.label}
+          </span>
+          <div className="row">
+            {draft.length > 3500 && <span className="tiny muted">{draft.length}/4096</span>}
+            <button className="btn btn-primary btn-sm" disabled={composerDisabled || !draft.trim() || send.isPending}>
+              {send.isPending ? 'Sending…' : 'Send'}
+            </button>
+          </div>
         </div>
       </form>
 
       {confirming && (
         <div className="modal-backdrop" role="presentation" onClick={() => !send.isPending && setConfirming(false)}>
           <div className="modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title" onClick={(e) => e.stopPropagation()}>
-            <h3 id="confirm-title">Send this reply?</h3>
+            <h2 id="confirm-title">Send this reply?</h2>
             <p className="small muted">
-              It will be sent to {conversation.customer_name ?? 'the customer'} on {PLATFORM_LABELS[conversation.platform]}
+              It goes to {customerName(conversation)} on {PLATFORM_LABELS[conversation.platform]}
               {conversation.kind === 'comment' ? ' as a public comment reply' : ''}. Sent messages cannot be edited.
             </p>
             <blockquote className="quote">{draft.trim()}</blockquote>
-            <div className="row gap end">
-              <button className="btn btn-secondary" disabled={send.isPending} onClick={() => setConfirming(false)}>Cancel</button>
+            <div className="row end">
+              <button className="btn btn-ghost" disabled={send.isPending} onClick={() => setConfirming(false)}>Cancel</button>
               <button className="btn btn-primary" disabled={send.isPending} onClick={() => send.mutate()} autoFocus>
                 {send.isPending ? 'Sending…' : 'Confirm and send'}
               </button>
@@ -246,6 +275,15 @@ export function ConversationView({ conversation }: { conversation: Conversation 
       )}
     </div>
   );
+}
+
+function dayLabel(iso: string): string {
+  const date = new Date(iso);
+  const today = new Date();
+  const yesterday = new Date(today.getTime() - 86_400_000);
+  if (date.toDateString() === today.toDateString()) return 'Today';
+  if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
+  return date.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', year: date.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
 }
 
 const truncate = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);

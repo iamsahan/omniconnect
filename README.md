@@ -2,9 +2,9 @@
 
 Technical assessment for Creativex (ref CXT-HR-TA-2026-01). It's a multi-tenant social inbox with direct one-click channel login, built on React 19 + TypeScript and Supabase (Auth, Postgres with RLS, Realtime and Edge Functions), and self-hosted in Docker and deployed by GitHub Actions.
 
-- **Live app:** `https://APP_DOMAIN` (reviewer credentials are in the submission email)
+- **Live app:** https://omniconnect.sahanweerakkody.me (reviewer credentials are in the submission email)
 - **Demo video:** link in the submission email
-- **Technical proposal:** [docs/TECHNICAL_PROPOSAL.md](docs/TECHNICAL_PROPOSAL.md)
+- **Technical proposal:** [TECHNICAL_PROPOSAL.md](TECHNICAL_PROPOSAL.md)
 - **Setup and deployment:** [docs/SETUP.md](docs/SETUP.md)
 
 ## What it does
@@ -34,14 +34,15 @@ supabase/functions/        Deno Edge Functions + _shared (crypto, graph client, 
 tests/db/                  RLS and reply-safety tests on real Postgres (PGlite)
 tests/unit/                signature, encryption, Graph error handling, webhook parsing
 Dockerfile                 nginx container for VPS hosting (CSP and security headers)
-docs/                      technical proposal and setup guide
+TECHNICAL_PROPOSAL.md      the six required architecture and migration sections
+docs/SETUP.md              Meta, Supabase and VPS setup guide
 ```
 
 ## Running checks
 
 ```bash
 npm ci
-npm run check      # tsc + vitest (36 tests incl. RLS) + deno check of all Edge Functions
+npm run check      # tsc + vitest (37 tests incl. RLS) + deno check of all Edge Functions
 ```
 
 ## Security notes

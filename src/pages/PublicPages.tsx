@@ -1,13 +1,18 @@
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { LogoMark } from '../components/Icon';
+import { ThemeSwitch } from '../components/ThemeSwitch';
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string;
 
 function PublicLayout({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <main className="public-page">
-      <Link to="/" className="brand">OmniConnect</Link>
+    <main className="public">
+      <div className="row between">
+        <Link to="/" className="brand"><LogoMark size={24} /> OmniConnect</Link>
+        <ThemeSwitch />
+      </div>
       <article className="prose">
         <h1>{title}</h1>
         {children}
@@ -19,7 +24,7 @@ function PublicLayout({ title, children }: { title: string; children: ReactNode 
 export function PrivacyPage() {
   return (
     <PublicLayout title="Privacy Policy">
-      <p className="muted small">Assessment prototype. Last updated 29 November 2026.</p>
+      <p className="muted small">Last updated 29 November 2026.</p>
       <h2>What we collect</h2>
       <p>
         Your account email and name; the Facebook Pages, Instagram professional accounts and WhatsApp Business numbers an admin
@@ -72,9 +77,9 @@ export function DataDeletionPage() {
         <>
           <p>Confirmation code: <code>{code}</code></p>
           {status.isLoading && <p className="muted">Checking…</p>}
-          {status.error && <p className="alert alert-error">{status.error.message}</p>}
+          {status.error && <div className="notice notice-error mt-16">{status.error.message}</div>}
           {status.data && (
-            <p className="alert alert-info">
+            <p className="notice notice-info mt-16">
               Status: <strong>{status.data.status}</strong>
               {status.data.completed_at ? ` on ${new Date(status.data.completed_at).toLocaleString()}` : ''}.
             </p>
@@ -100,7 +105,7 @@ export function ConnectErrorPage() {
   return (
     <PublicLayout title="Connection not completed">
       <p>The channel connection could not be finished ({params.get('error') ?? 'unknown error'}). Go back and start again.</p>
-      <Link to="/" className="btn btn-primary">Back to OmniConnect</Link>
+      <p className="mt-16"><Link to="/" className="btn btn-primary">Back to OmniConnect</Link></p>
     </PublicLayout>
   );
 }
@@ -108,7 +113,8 @@ export function ConnectErrorPage() {
 export function NotFoundPage() {
   return (
     <PublicLayout title="Page not found">
-      <Link to="/" className="btn btn-primary">Go home</Link>
+      <p className="muted">The page you were looking for does not exist.</p>
+      <p className="mt-16"><Link to="/" className="btn btn-primary">Go home</Link></p>
     </PublicLayout>
   );
 }

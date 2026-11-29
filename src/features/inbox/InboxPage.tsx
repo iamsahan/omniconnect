@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Avatar } from '../../components/Brand';
 import type { Conversation } from '../../lib/types';
-import { PlatformIcon } from '../channels/ChannelsPage';
 import { useWorkspace } from '../workspaces/WorkspaceLayout';
 import { ConversationView } from './ConversationView';
 import { useConversations, useInboxRealtime } from './hooks';
@@ -23,6 +23,8 @@ function matches(conversation: Conversation, filter: Filter, userId: string): bo
   return true;
 }
 
+export const customerName = (c: Conversation) => c.customer_name ?? c.customer_external_id ?? 'Customer';
+
 export function InboxPage() {
   const { workspaceId, userId } = useWorkspace();
   const { conversationId } = useParams();
@@ -36,40 +38,55 @@ export function InboxPage() {
     [conversations.data, filter, userId],
   );
   const active = conversations.data?.find((c) => c.id === conversationId);
+  const unread = (conversations.data ?? []).filter((c) => c.unread_count > 0 && c.status !== 'resolved').length;
 
   return (
     <div className="inbox">
       <section className={`inbox-list ${conversationId ? 'hide-mobile' : ''}`} aria-label="Conversations">
-        <div className="tabs" role="tablist">
-          {FILTERS.map((f) => (
-            <button key={f.id} role="tab" aria-selected={filter === f.id} className={filter === f.id ? 'active' : ''} onClick={() => setFilter(f.id)}>
-              {f.label}
-            </button>
-          ))}
+        <div className="inbox-list-header">
+          <div className="row between">
+            <h1 style={{ fontSize: 17 }}>Inbox</h1>
+            {unread > 0 && <span className="tiny muted">{unread} unread</span>}
+          </div>
+          <div className="segmented" role="tablist">
+            {FILTERS.map((f) => (
+              <button key={f.id} role="tab" aria-selected={filter === f.id} className={filter === f.id ? 'active' : ''} onClick={() => setFilter(f.id)}>
+                {f.label}
+              </button>
+            ))}
+          </div>
         </div>
-        {conversations.isLoading && <p className="muted pad">Loading…</p>}
-        {conversations.error && <p className="alert alert-error">Could not load conversations.</p>}
+
+        {conversations.isLoading && <p className="empty">Loading…</p>}
+        {conversations.error && <div className="notice notice-error" style={{ margin: 12 }}>Could not load conversations.</div>}
         {conversations.data?.length === 0 && (
-          <div className="empty pad">
-            <p>No conversations yet.</p>
-            <p className="small muted">
-              Connect a channel on the <Link to={`/w/${workspaceId}/channels`}>Channels</Link> page, then message or comment on it.
+          <div className="empty">
+            <p style={{ color: 'var(--text)', fontWeight: 550 }}>No conversations yet</p>
+            <p className="small mt-8">
+              Connect a channel on the <Link to={`/w/${workspaceId}/channels`}>Channels</Link> page, then send it a message or comment.
             </p>
           </div>
         )}
+        {conversations.data && conversations.data.length > 0 && visible.length === 0 && (
+          <p className="empty small">Nothing here.</p>
+        )}
+
         <ul className="conversation-list">
           {visible.map((c) => (
             <li key={c.id}>
-              <button className={`conversation-item ${c.id === conversationId ? 'selected' : ''}`} onClick={() => navigate(`/w/${workspaceId}/inbox/${c.id}`)}>
-                <PlatformIcon platform={c.platform} />
-                <span className="grow min0">
-                  <span className="row spread">
-                    <strong className="ellipsis">{c.customer_name ?? c.customer_external_id ?? 'Customer'}</strong>
-                    <span className="tiny muted">{c.last_message_at ? formatTime(c.last_message_at) : ''}</span>
+              <button
+                className={`conversation-item ${c.id === conversationId ? 'selected' : ''} ${c.unread_count > 0 ? 'unread' : ''}`}
+                onClick={() => navigate(`/w/${workspaceId}/inbox/${c.id}`)}
+              >
+                <Avatar name={customerName(c)} platform={c.platform} />
+                <span className="grow min0 stack" style={{ gap: 2 }}>
+                  <span className="row between">
+                    <span className="name truncate">{customerName(c)}</span>
+                    <span className="time">{c.last_message_at ? formatTime(c.last_message_at) : ''}</span>
                   </span>
-                  <span className="row spread">
-                    <span className="small muted ellipsis">
-                      {c.kind === 'comment' ? 'Comment · ' : ''}
+                  <span className="row between">
+                    <span className="preview truncate">
+                      {c.kind === 'comment' ? 'Comment: ' : ''}
                       {c.last_message_preview}
                     </span>
                     {c.unread_count > 0 && <span className="count">{c.unread_count}</span>}
@@ -81,12 +98,12 @@ export function InboxPage() {
         </ul>
       </section>
 
-      <section className={`inbox-thread ${conversationId ? '' : 'hide-mobile'}`}>
+      <section className={`thread-pane ${conversationId ? '' : 'hide-mobile'}`}>
         {active ? (
           <ConversationView key={active.id} conversation={active} />
         ) : (
-          <div className="empty page-center muted">
-            {conversationId && conversations.data ? 'This conversation is not available to your role.' : 'Select a conversation.'}
+          <div className="full-center muted" style={{ minHeight: '100%' }}>
+            {conversationId && conversations.data ? 'This conversation is not available to your role.' : 'Select a conversation to read and reply.'}
           </div>
         )}
       </section>
@@ -96,9 +113,9 @@ export function InboxPage() {
 
 export function formatTime(iso: string): string {
   const date = new Date(iso);
-  const sameDay = date.toDateString() === new Date().toDateString();
-  return sameDay
-    ? date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    : date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  const now = new Date();
+  if (date.toDateString() === now.toDateString()) return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const days = (now.getTime() - date.getTime()) / 86_400_000;
+  if (days < 7) return date.toLocaleDateString([], { weekday: 'short' });
+  return date.toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
-

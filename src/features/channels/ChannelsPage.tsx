@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { FacebookIcon, InstagramIcon, PlatformIcon, WhatsAppIcon } from '../../components/Brand';
+import { Icon } from '../../components/Icon';
 import { callFunction } from '../../lib/api';
 import { supabase } from '../../lib/supabase';
-import { PLATFORM_LABELS, type ConnectedAccount, type Platform } from '../../lib/types';
-import { FacebookIcon } from '../auth/LoginPage';
+import { PLATFORM_LABELS, type ConnectedAccount } from '../../lib/types';
 import { useWorkspace } from '../workspaces/WorkspaceLayout';
 import { runEmbeddedSignup } from './embeddedSignup';
 
@@ -18,6 +19,8 @@ const CALLBACK_ERRORS: Record<string, string> = {
   meta_rejected: 'Meta rejected the request. Check the app permissions and try again.',
   meta_rate_limit: 'Meta is rate limiting requests. Wait a minute and try again.',
 };
+
+type Run = (key: string, action: () => Promise<string | void>) => Promise<void>;
 
 export function useAccounts(workspaceId: string) {
   return useQuery({
@@ -39,31 +42,30 @@ export function ChannelsPage() {
   const queryClient = useQueryClient();
   const accounts = useAccounts(workspaceId);
   const [params, setParams] = useSearchParams();
-  const [message, setMessage] = useState<{ kind: 'error' | 'info'; text: string } | null>(() => {
+  const [message, setMessage] = useState<{ kind: 'error' | 'success'; text: string } | null>(() => {
     const code = params.get('error');
     if (code) return { kind: 'error', text: CALLBACK_ERRORS[code] ?? `Connection failed (${code}). Try again.` };
-    if (params.get('connected')) return { kind: 'info', text: `Connected ${params.get('connected')} account(s).` };
+    if (params.get('connected')) return { kind: 'success', text: `Connected ${params.get('connected')} account(s).` };
     return null;
   });
   const [busy, setBusy] = useState<string | null>(null);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['accounts', workspaceId] });
-  const clearParams = () => params.size && setParams({}, { replace: true });
 
-  async function run(key: string, action: () => Promise<string | void>) {
+  const run: Run = async (key, action) => {
     setBusy(key);
     setMessage(null);
-    clearParams();
+    if (params.size) setParams({}, { replace: true });
     try {
       const text = await action();
-      if (text) setMessage({ kind: 'info', text });
+      if (text) setMessage({ kind: 'success', text });
       await refresh();
     } catch (error) {
       setMessage({ kind: 'error', text: error instanceof Error ? error.message : 'Something went wrong.' });
     } finally {
       setBusy(null);
     }
-  }
+  };
 
   const connectOAuth = (platform: 'facebook' | 'instagram') =>
     run(platform, async () => {
@@ -93,91 +95,117 @@ export function ChannelsPage() {
       return `Connected Meta sandbox test number ${result.displayName}.`;
     });
 
+  const connected = accounts.data?.filter((a) => a.status !== 'disconnected') ?? [];
+
   return (
     <div className="page">
       <header className="page-header">
         <div>
           <h1>Channels</h1>
-          <p className="muted small">
-            Business channel authorization. This is separate from your OmniConnect sign-in: it gives this workspace access to
-            the Pages, Instagram accounts and WhatsApp numbers you choose. Tokens are stored encrypted on the server and never
-            reach the browser.
+          <p>
+            Connect the business accounts this workspace manages. This is separate from your sign-in, and access tokens are stored
+            encrypted on the server.
           </p>
         </div>
       </header>
 
-      {message && (
-        <p className={`alert ${message.kind === 'error' ? 'alert-error' : 'alert-info'}`} role={message.kind === 'error' ? 'alert' : 'status'}>
-          {message.text}
-        </p>
-      )}
+      <div className="stack-lg">
+        {message && (
+          <div className={`notice ${message.kind === 'error' ? 'notice-error' : 'notice-success'}`} role={message.kind === 'error' ? 'alert' : 'status'}>
+            <Icon name={message.kind === 'error' ? 'alert' : 'check'} size={15} />
+            <span>{message.text}</span>
+          </div>
+        )}
 
-      {can.manageChannels ? (
-        <section className="connect-grid" aria-label="Connect a channel">
-          <ConnectCard
-            platform="facebook"
-            title="Facebook Pages & Messenger"
-            description="Page comments and Messenger conversations."
-            button={<><FacebookIcon /> Connect with Facebook</>}
-            busy={busy === 'facebook'}
-            onClick={() => connectOAuth('facebook')}
-          />
-          <ConnectCard
-            platform="instagram"
-            title="Instagram Professional"
-            description="Comments and Direct messages for Instagram accounts linked to your Pages."
-            button={<><InstagramIcon /> Connect with Instagram</>}
-            busy={busy === 'instagram'}
-            onClick={() => connectOAuth('instagram')}
-          />
-          <ConnectCard
-            platform="whatsapp"
-            title="WhatsApp Business Cloud API"
-            description="Meta Embedded Signup: pick or create a WhatsApp Business Account and number."
-            button={<><WhatsAppIcon /> Connect WhatsApp via Meta</>}
-            busy={busy === 'whatsapp'}
-            onClick={connectWhatsApp}
-            footer={
-              <div className="sandbox">
-                <span className="badge badge-warn">Sandbox fallback</span>
-                <p className="tiny muted">
-                  Full Embedded Signup needs Meta Business verification and Tech Provider status. For testing, connect the Meta
-                  test number configured on the server.
-                </p>
-                <button className="btn btn-secondary btn-small" disabled={busy !== null} onClick={connectSandbox}>
-                  {busy === 'sandbox' ? 'Connecting…' : 'Use Meta sandbox test number'}
+        <section>
+          <div className="section-title">
+            <h2>Connect a channel</h2>
+            {!can.manageChannels && <span className="tiny muted">Only admins can connect channels</span>}
+          </div>
+          <div className="panel">
+            <ConnectRow
+              platform="facebook"
+              title="Facebook Page"
+              description="Page comments and Messenger conversations."
+              action={
+                <button className="btn btn-secondary" disabled={!can.manageChannels || busy !== null} onClick={() => connectOAuth('facebook')}>
+                  <span className="brand-facebook"><FacebookIcon size={15} /></span>
+                  {busy === 'facebook' ? 'Opening Meta…' : 'Connect with Facebook'}
                 </button>
+              }
+            />
+            <ConnectRow
+              platform="instagram"
+              title="Instagram Professional"
+              description="Comments and Direct messages for accounts linked to your Pages."
+              action={
+                <button className="btn btn-secondary" disabled={!can.manageChannels || busy !== null} onClick={() => connectOAuth('instagram')}>
+                  <span className="brand-instagram"><InstagramIcon size={15} /></span>
+                  {busy === 'instagram' ? 'Opening Meta…' : 'Connect with Instagram'}
+                </button>
+              }
+            />
+            <ConnectRow
+              platform="whatsapp"
+              title="WhatsApp Business"
+              description="Cloud API through Meta Embedded Signup: choose or create a business account and number."
+              action={
+                <button className="btn btn-secondary" disabled={!can.manageChannels || busy !== null} onClick={connectWhatsApp}>
+                  <span className="brand-whatsapp"><WhatsAppIcon size={15} /></span>
+                  {busy === 'whatsapp' ? 'Waiting for Meta…' : 'Connect WhatsApp via Meta'}
+                </button>
+              }
+            />
+            <div className="panel-row nested">
+              <div className="grow stack">
+                <div className="row">
+                  <span className="badge badge-warn">Sandbox fallback</span>
+                  <span className="small" style={{ fontWeight: 550 }}>Meta test number</span>
+                </div>
+                <p className="sandbox-note">
+                  Embedded Signup needs a verified business and Tech Provider status. For testing, connect the Meta test number
+                  configured on the server.
+                </p>
               </div>
-            }
-          />
+              <button className="btn btn-ghost btn-sm" disabled={!can.manageChannels || busy !== null} onClick={connectSandbox}>
+                {busy === 'sandbox' ? 'Connecting…' : 'Use test number'}
+              </button>
+            </div>
+          </div>
         </section>
-      ) : (
-        <p className="alert alert-info">Only workspace admins can connect or disconnect channels.</p>
-      )}
 
-      <section>
-        <h2>Connected accounts</h2>
-        {accounts.isLoading && <p className="muted">Loading…</p>}
-        {accounts.data?.length === 0 && <p className="muted">No channels connected yet.</p>}
-        <ul className="account-list">
-          {accounts.data?.map((account) => (
-            <AccountRow key={account.id} account={account} busy={busy} run={run} />
-          ))}
-        </ul>
-      </section>
+        <section>
+          <div className="section-title">
+            <h2>Connected accounts</h2>
+            <span className="tiny muted">{connected.length} active</span>
+          </div>
+          <div className="panel">
+            {accounts.isLoading && <p className="empty">Loading…</p>}
+            {accounts.data?.length === 0 && <p className="empty">No channels connected yet.</p>}
+            {accounts.data?.map((account) => (
+              <AccountRow key={account.id} account={account} busy={busy} run={run} />
+            ))}
+          </div>
+        </section>
+      </div>
     </div>
   );
 }
 
-function AccountRow({
-  account,
-  busy,
-  run,
-}: {
-  account: ConnectedAccount;
-  busy: string | null;
-  run: (key: string, action: () => Promise<string | void>) => Promise<void>;
-}) {
+function ConnectRow({ platform, title, description, action }: { platform: 'facebook' | 'instagram' | 'whatsapp'; title: string; description: string; action: ReactNode }) {
+  return (
+    <div className="panel-row channel-row">
+      <PlatformIcon platform={platform} />
+      <div className="grow min0">
+        <h3>{title}</h3>
+        <p>{description}</p>
+      </div>
+      {action}
+    </div>
+  );
+}
+
+function AccountRow({ account, busy, run }: { account: ConnectedAccount; busy: string | null; run: Run }) {
   const { workspaceId, can } = useWorkspace();
   const disconnect = useMutation({
     mutationFn: () => callFunction('channel-connect', { action: 'disconnect', workspaceId, accountId: account.id }),
@@ -201,39 +229,44 @@ function AccountRow({
       return result.supported ? `Synced ${account.display_name}: ${result.inserted} new of ${result.fetched} fetched.` : result.message;
     });
 
+  const status =
+    account.status === 'connected'
+      ? <span className="badge badge-success"><span className="dot" /> Connected</span>
+      : account.status === 'reauth_required'
+        ? <span className="badge badge-danger"><span className="dot" /> Reconnect required</span>
+        : <span className="badge">Disconnected</span>;
+
   return (
-    <li className="account-row">
+    <div className="panel-row" style={account.status === 'disconnected' ? { opacity: 0.6 } : undefined}>
       <PlatformIcon platform={account.platform} />
-      <div className="grow">
-        <div className="row gap">
-          <strong>{account.display_name}</strong>
+      <div className="grow min0 stack">
+        <div className="row wrap">
+          <h3 className="truncate">{account.display_name}</h3>
+          {status}
           {account.connection_mode === 'sandbox' && <span className="badge badge-warn">Sandbox</span>}
-          <span className={`badge ${account.status === 'connected' ? 'badge-ok' : 'badge-error'}`}>
-            {account.status === 'reauth_required' ? 'Reconnect required' : account.status}
-          </span>
           {account.metadata.webhook_subscribed === false && <span className="badge badge-warn">Webhook not subscribed</span>}
-          {needsRegistration && <span className="badge badge-warn">Not registered on Cloud API</span>}
+          {needsRegistration && account.status === 'connected' && <span className="badge badge-warn">Not registered</span>}
         </div>
-        <div className="tiny muted">
+        <span className="tiny muted">
           {PLATFORM_LABELS[account.platform]} · ID {account.external_id}
-          {account.granted_scopes.length > 0 && <> · {account.granted_scopes.length} permissions granted</>}
-        </div>
+          {account.granted_scopes.length > 0 && <> · {account.granted_scopes.length} permissions</>}
+        </span>
       </div>
       {account.status === 'connected' && (
-        <div className="row gap">
+        <div className="row">
           {can.manageChannels && needsRegistration && (
-            <button className="btn btn-primary btn-small" disabled={busy !== null} onClick={register}>
+            <button className="btn btn-primary btn-sm" disabled={busy !== null} onClick={register}>
               {busy === `register-${account.id}` ? 'Registering…' : 'Register number'}
             </button>
           )}
           {can.sync && account.platform !== 'whatsapp' && (
-            <button className="btn btn-secondary btn-small" disabled={busy !== null} onClick={sync}>
-              {busy === `sync-${account.id}` ? 'Syncing…' : 'Sync now'}
+            <button className="btn btn-secondary btn-sm" disabled={busy !== null} onClick={sync}>
+              <Icon name="refresh" size={13} /> {busy === `sync-${account.id}` ? 'Syncing…' : 'Sync'}
             </button>
           )}
           {can.manageChannels && (
             <button
-              className="btn btn-danger btn-small"
+              className="btn btn-danger btn-sm"
               disabled={busy !== null}
               onClick={() => {
                 if (window.confirm(`Disconnect ${account.display_name}? Its stored access token will be deleted.`)) {
@@ -249,52 +282,6 @@ function AccountRow({
           )}
         </div>
       )}
-    </li>
+    </div>
   );
 }
-
-function ConnectCard(props: {
-  platform: Platform;
-  title: string;
-  description: string;
-  button: ReactNode;
-  busy: boolean;
-  onClick: () => void;
-  footer?: ReactNode;
-}) {
-  return (
-    <article className={`connect-card connect-${props.platform}`}>
-      <h3>{props.title}</h3>
-      <p className="small muted">{props.description}</p>
-      <button className={`btn btn-block btn-${props.platform}`} disabled={props.busy} onClick={props.onClick}>
-        {props.busy ? 'Opening Meta…' : props.button}
-      </button>
-      {props.footer}
-    </article>
-  );
-}
-
-export function PlatformIcon({ platform }: { platform: Platform }) {
-  if (platform === 'facebook') return <span className="platform-icon facebook"><FacebookIcon /></span>;
-  if (platform === 'instagram') return <span className="platform-icon instagram"><InstagramIcon /></span>;
-  return <span className="platform-icon whatsapp"><WhatsAppIcon /></span>;
-}
-
-function InstagramIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2">
-      <rect x="3" y="3" width="18" height="18" rx="5" />
-      <circle cx="12" cy="12" r="4" />
-      <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
-
-function WhatsAppIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-      <path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.3 14.1c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .1-3.3-.8-2.8-1.1-4.6-4-4.7-4.2-.1-.2-1.1-1.5-1.1-2.8 0-1.3.7-2 1-2.3.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.8 2c.1.2.1.4 0 .5l-.4.6-.4.4c-.1.2-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.3 2.4 1.5.3.1.5.1.6-.1l.9-1c.2-.3.4-.2.6-.1l1.9.9c.3.1.5.2.5.3.1.1.1.6-.1 1.2z" />
-    </svg>
-  );
-}
-
