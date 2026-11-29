@@ -1,6 +1,6 @@
 // Meta data deletion callback (POST signed_request) and public status lookup (GET ?code).
 
-import { appUrl, requireEnv } from '../_shared/config.ts';
+import { appUrl, optionalEnv, requireEnv } from '../_shared/config.ts';
 import { parseSignedRequest, randomToken } from '../_shared/crypto.ts';
 import { log } from '../_shared/http.ts';
 import { adminClient, unwrap } from '../_shared/supabase.ts';
@@ -29,9 +29,14 @@ Deno.serve(async (request) => {
 
   const form = await request.formData().catch(() => null);
   const signedRequest = form?.get('signed_request');
-  const payload = typeof signedRequest === 'string'
-    ? await parseSignedRequest(signedRequest, requireEnv('META_APP_SECRET'))
-    : null;
+  // Business app (channels) or the separate sign-in app may send the request; accept either secret.
+  const secrets = [requireEnv('META_APP_SECRET'), optionalEnv('META_LOGIN_APP_SECRET')].filter((s): s is string => Boolean(s));
+  let payload = null;
+  for (const secret of secrets) {
+    if (typeof signedRequest !== 'string') break;
+    payload = await parseSignedRequest(signedRequest, secret);
+    if (payload) break;
+  }
   if (!payload) {
     log('warn', 'data_deletion.bad_signature', { requestId });
     return jsonResponse({ error: 'invalid_signed_request' }, 400);
