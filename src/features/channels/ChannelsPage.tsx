@@ -222,11 +222,13 @@ function AccountRow({ account, busy, run }: { account: ConnectedAccount; busy: s
 
   const sync = () =>
     run(`sync-${account.id}`, async () => {
-      const result = await callFunction<{ supported: boolean; fetched?: number; inserted?: number; message?: string }>(
+      const result = await callFunction<{ supported: boolean; fetched?: number; inserted?: number; named?: number; message?: string }>(
         'channel-sync',
         { workspaceId, accountId: account.id },
       );
-      return result.supported ? `Synced ${account.display_name}: ${result.inserted} new of ${result.fetched} fetched.` : result.message;
+      if (!result.supported) return result.message;
+      const names = result.named ? `, ${result.named} customer name${result.named === 1 ? '' : 's'} added` : '';
+      return `Synced ${account.display_name}: ${result.inserted} new of ${result.fetched} fetched${names}.`;
     });
 
   const status =

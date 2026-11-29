@@ -138,6 +138,35 @@ async function syncInstagramComments(account: ConnectedAccount, token: string): 
   );
 }
 
+// Conversations created before name lookup existed (or when it failed) show only a scoped ID; fill those in.
+async function backfillNames(account: ConnectedAccount, token: string): Promise<number> {
+  const db = adminClient();
+  const missing = unwrap(
+    await db.from('conversations').select('id, customer_external_id')
+      .eq('account_id', account.id).eq('kind', 'message').is('customer_name', null).limit(50),
+    'Loading unnamed conversations',
+  ) as { id: string; customer_external_id: string | null }[];
+
+  let named = 0;
+  for (const conversation of missing) {
+    if (!conversation.customer_external_id) continue;
+    try {
+      const profile = await graph().get<{ first_name?: string; last_name?: string; name?: string; username?: string }>(
+        conversation.customer_external_id,
+        token,
+        { fields: account.platform === 'instagram' ? 'name,username' : 'first_name,last_name' },
+      );
+      const name = [profile.first_name, profile.last_name].filter(Boolean).join(' ') || profile.name || (profile.username ? `@${profile.username}` : '');
+      if (!name) continue;
+      await db.from('conversations').update({ customer_name: name }).eq('id', conversation.id);
+      named++;
+    } catch {
+      // Profile not available (privacy settings or expired window): keep the ID.
+    }
+  }
+  return named;
+}
+
 Deno.serve(
   jsonHandler('channel-sync', async (request) => {
     const user = await requireUser(request);
@@ -174,7 +203,8 @@ Deno.serve(
 
     let inserted = 0;
     for (const item of items) if (await ingest(account.id, item)) inserted++;
-    await audit(account.workspace_id, user.id, 'channel.synced', account.id, { fetched: items.length, inserted });
-    return json(request, { supported: true, fetched: items.length, inserted });
+    const named = await backfillNames(account, token);
+    await audit(account.workspace_id, user.id, 'channel.synced', account.id, { fetched: items.length, inserted, named });
+    return json(request, { supported: true, fetched: items.length, inserted, named });
   }),
 );
