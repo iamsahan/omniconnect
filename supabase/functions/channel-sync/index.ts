@@ -3,6 +3,8 @@
 import { audit, getAccountWithToken, markReauthRequired, type ConnectedAccount } from '../_shared/channels.ts';
 import { graph } from '../_shared/config.ts';
 import { GraphError } from '../_shared/graph.ts';
+import { storeAttachments } from '../_shared/media.ts';
+import type { InboundAttachment } from '../_shared/webhook-parse.ts';
 import { badRequest, HttpError, json, jsonHandler, notFound, readJson } from '../_shared/http.ts';
 import { adminClient, requireRole, requireUser, unwrap } from '../_shared/supabase.ts';
 
@@ -21,6 +23,8 @@ interface IngestInput {
   customerId: string | null;
   customerName: string | null;
   context?: Record<string, string>;
+  contentType?: string;
+  attachments?: InboundAttachment[];
 }
 
 interface GraphUser {
@@ -34,6 +38,24 @@ interface GraphMessage {
   message?: string;
   from?: GraphUser;
   created_time: string;
+  sticker?: string;
+  attachments?: {
+    data: { mime_type?: string; name?: string; image_data?: { url?: string }; video_data?: { url?: string }; file_url?: string }[];
+  };
+}
+
+// Graph conversation attachments use a different shape from webhooks; map them to the same InboundAttachment.
+function graphAttachments(message: GraphMessage): InboundAttachment[] {
+  const result: InboundAttachment[] = [];
+  if (message.sticker) result.push({ kind: 'sticker', url: message.sticker });
+  for (const a of message.attachments?.data ?? []) {
+    if (a.image_data?.url) result.push({ kind: 'image', url: a.image_data.url, mimeType: a.mime_type });
+    else if (a.video_data?.url) result.push({ kind: 'video', url: a.video_data.url, mimeType: a.mime_type });
+    else if (a.file_url) {
+      result.push({ kind: a.mime_type?.startsWith('audio/') ? 'audio' : 'document', url: a.file_url, mimeType: a.mime_type, filename: a.name });
+    }
+  }
+  return result;
 }
 
 interface GraphConversation {
@@ -42,16 +64,18 @@ interface GraphConversation {
   messages?: { data: GraphMessage[] };
 }
 
-async function ingest(accountId: string, item: IngestInput): Promise<boolean> {
+async function ingest(account: ConnectedAccount, token: string, item: IngestInput): Promise<boolean> {
+  const db = adminClient();
   const rows = unwrap(
-    await adminClient().rpc('ingest_message', {
-      p_account_id: accountId,
+    await db.rpc('ingest_message', {
+      p_account_id: account.id,
       p_kind: item.kind,
       p_thread_id: item.threadId,
       p_external_message_id: item.messageId,
       p_direction: item.direction,
       p_body: item.body,
       p_sent_at: item.sentAt,
+      p_content_type: item.contentType ?? 'text',
       p_customer_id: item.customerId,
       p_customer_name: item.customerName,
       p_sender_id: item.direction === 'inbound' ? item.customerId : null,
@@ -59,15 +83,36 @@ async function ingest(accountId: string, item: IngestInput): Promise<boolean> {
       p_context: item.context ?? {},
     }),
     'Ingesting synced message',
-  ) as { inserted: boolean }[];
-  return rows[0]?.inserted ?? false;
+  ) as { conversation_id: string; message_id: string | null; inserted: boolean }[];
+  const inserted = rows[0]?.inserted ?? false;
+
+  // Store media for new messages, and repair earlier imports that were saved without it.
+  if (item.attachments?.length) {
+    const existing = unwrap(
+      await db.from('messages').select('id, conversation_id, attachments')
+        .eq('account_id', account.id).eq('external_message_id', item.messageId).maybeSingle(),
+      'Loading synced message',
+    ) as { id: string; conversation_id: string; attachments: unknown[] } | null;
+    if (existing && existing.attachments.length === 0) {
+      const stored = await storeAttachments(item.attachments, {
+        workspaceId: account.workspace_id,
+        conversationId: existing.conversation_id,
+        messageId: existing.id,
+      }, token);
+      unwrap(
+        await db.from('messages').update({ attachments: stored, content_type: item.contentType ?? 'text' }).eq('id', existing.id),
+        'Saving synced attachments',
+      );
+    }
+  }
+  return inserted;
 }
 
 async function syncThreads(account: ConnectedAccount, token: string, ownId: string): Promise<IngestInput[]> {
   const platform = account.platform === 'instagram' ? 'instagram' : 'messenger';
   const response = await graph().get<{ data: GraphConversation[] }>(`${account.metadata.page_id}/conversations`, token, {
     platform,
-    fields: 'participants,messages.limit(20){id,message,from,created_time}',
+    fields: 'participants,messages.limit(20){id,message,from,created_time,sticker,attachments{mime_type,name,image_data,video_data,file_url}}',
     limit: '25',
   });
   const items: IngestInput[] = [];
@@ -76,6 +121,7 @@ async function syncThreads(account: ConnectedAccount, token: string, ownId: stri
     if (!customer) continue;
     for (const message of thread.messages?.data ?? []) {
       const inbound = message.from?.id === customer.id;
+      const attachments = graphAttachments(message);
       items.push({
         kind: 'message',
         threadId: customer.id,
@@ -85,6 +131,8 @@ async function syncThreads(account: ConnectedAccount, token: string, ownId: stri
         sentAt: message.created_time,
         customerId: customer.id,
         customerName: customer.name ?? customer.username ?? null,
+        attachments,
+        contentType: message.message ? 'text' : attachments[0]?.kind ?? 'text',
       });
     }
   }
@@ -202,7 +250,7 @@ Deno.serve(
     }
 
     let inserted = 0;
-    for (const item of items) if (await ingest(account.id, item)) inserted++;
+    for (const item of items) if (await ingest(account, token, item)) inserted++;
     const named = await backfillNames(account, token);
     await audit(account.workspace_id, user.id, 'channel.synced', account.id, { fetched: items.length, inserted, named });
     return json(request, { supported: true, fetched: items.length, inserted, named });
