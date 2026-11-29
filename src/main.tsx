@@ -1,0 +1,52 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom';
+import { AuthCallbackPage } from './features/auth/AuthCallbackPage';
+import { AuthProvider, RequireAuth } from './features/auth/AuthProvider';
+import { LoginPage } from './features/auth/LoginPage';
+import { ChannelsPage } from './features/channels/ChannelsPage';
+import { ConfirmConnectionPage } from './features/channels/ConfirmConnectionPage';
+import { InboxPage } from './features/inbox/InboxPage';
+import { MembersPage } from './features/members/MembersPage';
+import { WorkspaceLayout } from './features/workspaces/WorkspaceLayout';
+import { WorkspacesPage } from './features/workspaces/WorkspacesPage';
+import { ConnectErrorPage, DataDeletionPage, NotFoundPage, PrivacyPage, TermsPage } from './pages/PublicPages';
+import './styles.css';
+
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { staleTime: 15_000, refetchOnWindowFocus: true, retry: 1 } },
+});
+
+const router = createBrowserRouter([
+  { path: '/login', element: <LoginPage /> },
+  { path: '/auth/callback', element: <AuthCallbackPage /> },
+  { path: '/privacy', element: <PrivacyPage /> },
+  { path: '/terms', element: <TermsPage /> },
+  { path: '/data-deletion', element: <DataDeletionPage /> },
+  { path: '/connect-error', element: <ConnectErrorPage /> },
+  { path: '/', element: <RequireAuth><WorkspacesPage /></RequireAuth> },
+  {
+    path: '/w/:workspaceId',
+    element: <RequireAuth><WorkspaceLayout /></RequireAuth>,
+    children: [
+      { index: true, element: <Navigate to="inbox" replace /> },
+      { path: 'inbox', element: <InboxPage /> },
+      { path: 'inbox/:conversationId', element: <InboxPage /> },
+      { path: 'channels', element: <ChannelsPage /> },
+      { path: 'channels/confirm/:pendingId', element: <ConfirmConnectionPage /> },
+      { path: 'members', element: <MembersPage /> },
+    ],
+  },
+  { path: '*', element: <NotFoundPage /> },
+]);
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <RouterProvider router={router} />
+      </AuthProvider>
+    </QueryClientProvider>
+  </StrictMode>,
+);
