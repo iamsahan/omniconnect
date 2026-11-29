@@ -1,10 +1,12 @@
 // Meta webhook: GET verify challenge; POST raw-body HMAC check, store, dedupe, ingest (500 => Meta retries).
 
-import { requireEnv } from '../_shared/config.ts';
+import { getAccountWithToken } from '../_shared/channels.ts';
+import { graph, requireEnv } from '../_shared/config.ts';
 import { sha256Hex, timingSafeEqual, verifyMetaSignature } from '../_shared/crypto.ts';
 import { log } from '../_shared/http.ts';
 import { adminClient, unwrap } from '../_shared/supabase.ts';
-import { type NormalizedEvent, parseWebhook } from '../_shared/webhook-parse.ts';
+import { storeAttachments } from '../_shared/media.ts';
+import { type MessageEvent, type NormalizedEvent, parseWebhook } from '../_shared/webhook-parse.ts';
 
 const MAX_BODY_BYTES = 1024 * 1024;
 
@@ -29,13 +31,45 @@ async function routeAccounts(event: NormalizedEvent, cache: Map<string, string[]
   return ids;
 }
 
+interface AccountContext {
+  workspaceId: string;
+  token: string;
+}
+
+// Messenger and Instagram webhooks carry only a scoped ID, so look the name up once per new conversation.
+async function lookupName(event: MessageEvent, token: string): Promise<string | null> {
+  try {
+    if (event.platform === 'facebook') {
+      const profile = await graph().get<{ first_name?: string; last_name?: string; name?: string }>(event.customerId, token, {
+        fields: 'first_name,last_name',
+      });
+      return [profile.first_name, profile.last_name].filter(Boolean).join(' ') || profile.name || null;
+    }
+    if (event.platform === 'instagram') {
+      const profile = await graph().get<{ name?: string; username?: string }>(event.customerId, token, { fields: 'name,username' });
+      return profile.name || (profile.username ? `@${profile.username}` : null);
+    }
+  } catch (error) {
+    log('warn', 'webhook.profile_lookup_failed', { platform: event.platform, error: error instanceof Error ? error.message : String(error) });
+  }
+  return null;
+}
+
 async function applyEvents(events: NormalizedEvent[]): Promise<{ inserted: number; duplicates: number; unrouted: number }> {
   const db = adminClient();
-  const cache = new Map<string, string[]>();
+  const routes = new Map<string, string[]>();
+  const accounts = new Map<string, Promise<AccountContext>>();
   const stats = { inserted: 0, duplicates: 0, unrouted: 0 };
 
+  const accountContext = (accountId: string) => {
+    if (!accounts.has(accountId)) {
+      accounts.set(accountId, getAccountWithToken(accountId).then(({ account, token }) => ({ workspaceId: account.workspace_id, token })));
+    }
+    return accounts.get(accountId)!;
+  };
+
   for (const event of events) {
-    const accountIds = await routeAccounts(event, cache);
+    const accountIds = await routeAccounts(event, routes);
     if (accountIds.length === 0) {
       stats.unrouted++;
       continue;
@@ -54,6 +88,14 @@ async function applyEvents(events: NormalizedEvent[]): Promise<{ inserted: numbe
         );
         continue;
       }
+
+      let customerName = event.customerName;
+      if (!customerName && event.direction === 'inbound' && event.kind === 'message' && event.platform !== 'whatsapp') {
+        const existing = await db.from('conversations').select('customer_name')
+          .eq('account_id', accountId).eq('kind', event.kind).eq('external_thread_id', event.threadId).maybeSingle();
+        if (!existing.data?.customer_name) customerName = await lookupName(event, (await accountContext(accountId)).token);
+      }
+
       const rows = unwrap(
         await db.rpc('ingest_message', {
           p_account_id: accountId,
@@ -65,15 +107,30 @@ async function applyEvents(events: NormalizedEvent[]): Promise<{ inserted: numbe
           p_sent_at: event.sentAt,
           p_content_type: event.contentType,
           p_customer_id: event.customerId || null,
-          p_customer_name: event.customerName,
+          p_customer_name: customerName,
           p_sender_id: event.direction === 'inbound' ? event.customerId : null,
-          p_sender_name: event.direction === 'inbound' ? event.customerName : null,
+          p_sender_name: event.direction === 'inbound' ? customerName : null,
           p_context: event.context,
         }),
         'Ingesting message',
-      ) as { inserted: boolean }[];
-      if (rows[0]?.inserted) stats.inserted++;
-      else stats.duplicates++;
+      ) as { conversation_id: string; message_id: string; inserted: boolean }[];
+
+      const row = rows[0];
+      if (!row?.inserted) {
+        stats.duplicates++;
+        continue;
+      }
+      stats.inserted++;
+
+      if (event.attachments.length > 0) {
+        const { workspaceId, token } = await accountContext(accountId);
+        const stored = await storeAttachments(event.attachments, {
+          workspaceId,
+          conversationId: row.conversation_id,
+          messageId: row.message_id,
+        }, token);
+        unwrap(await db.from('messages').update({ attachments: stored }).eq('id', row.message_id), 'Saving attachments');
+      }
     }
   }
   return stats;

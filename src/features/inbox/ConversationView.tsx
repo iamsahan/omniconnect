@@ -7,7 +7,8 @@ import { ApiError, callFunction, rpc } from '../../lib/api';
 import { PLATFORM_LABELS, type Conversation } from '../../lib/types';
 import { useWorkspace } from '../workspaces/WorkspaceLayout';
 import { customerName } from './InboxPage';
-import { replyWindow, useMembers, useMessages, useNow, useOpenSends } from './hooks';
+import { Attachments } from './Attachments';
+import { previewText, replyWindow, useMediaUrls, useMembers, useMessages, useNow, useOpenSends } from './hooks';
 
 type SendResult = { operationId: string; status: 'sent' | 'failed' | 'uncertain' | 'sending'; replay?: boolean };
 
@@ -18,6 +19,9 @@ export function ConversationView({ conversation }: { conversation: Conversation 
   const openSends = useOpenSends(conversation.id);
   const members = useMembers(workspaceId);
   const now = useNow();
+  const mediaUrls = useMediaUrls(
+    (messages.data ?? []).flatMap((m) => (m.attachments ?? []).map((a) => a.path).filter((p): p is string => Boolean(p))),
+  );
   const window24h = replyWindow(conversation, now);
 
   const [draft, setDraft] = useState('');
@@ -167,8 +171,9 @@ export function ConversationView({ conversation }: { conversation: Conversation 
           return (
             <Fragment key={m.id}>
               {showDay && <div className="day-label">{dayLabel(m.sent_at)}</div>}
-              <div className={`bubble ${m.direction}`}>
-                {m.body || <em className="muted">[{m.content_type}]</em>}
+              <div className={`bubble ${m.direction} ${m.attachments?.length && !m.body ? 'media-only' : ''}`}>
+                {m.attachments?.length > 0 && <Attachments items={m.attachments} urls={mediaUrls.data} />}
+                {m.body ? m.body : m.attachments?.length ? null : <em className="muted">{previewText(`[${m.content_type}]`)}</em>}
                 <div className="meta">
                   {m.direction === 'inbound' && m.sender_name ? `${m.sender_name} · ` : ''}
                   {new Date(m.sent_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}

@@ -2,6 +2,17 @@
 
 export type Platform = 'facebook' | 'instagram' | 'whatsapp';
 
+export type AttachmentKind = 'image' | 'video' | 'audio' | 'document' | 'sticker';
+
+// Where to fetch the file: WhatsApp gives a media ID (authenticated download), Messenger/Instagram a temporary URL.
+export interface InboundAttachment {
+  kind: AttachmentKind;
+  mediaId?: string;
+  url?: string;
+  mimeType?: string;
+  filename?: string;
+}
+
 export interface MessageEvent {
   type: 'message';
   platform: Platform;
@@ -17,6 +28,7 @@ export interface MessageEvent {
   contentType: string;
   sentAt: string; // ISO 8601
   context: Record<string, string>;
+  attachments: InboundAttachment[];
 }
 
 export interface StatusEvent {
@@ -39,9 +51,19 @@ const toIso = (epoch: number | string | undefined, unit: 'ms' | 's'): string => 
   return new Date(unit === 's' ? value * 1000 : value).toISOString();
 };
 
-function attachmentType(attachments: Json): string {
-  const first = Array.isArray(attachments) ? attachments[0] : undefined;
-  return typeof first?.type === 'string' ? first.type : 'text';
+const MESSAGING_KINDS: Record<string, AttachmentKind> = { image: 'image', video: 'video', audio: 'audio', file: 'document' };
+
+function messagingAttachments(attachments: Json): InboundAttachment[] {
+  if (!Array.isArray(attachments)) return [];
+  const result: InboundAttachment[] = [];
+  for (const item of attachments) {
+    const url = item?.payload?.url;
+    if (typeof url !== 'string') continue;
+    // Messenger stickers arrive as images carrying a sticker_id.
+    const kind = item.payload.sticker_id ? 'sticker' : MESSAGING_KINDS[item.type];
+    if (kind) result.push({ kind, url });
+  }
+  return result;
 }
 
 /** Messenger and Instagram Direct share the same `messaging` envelope. */
@@ -64,9 +86,10 @@ function parseMessaging(platform: 'facebook' | 'instagram', entry: Json): Messag
       externalMessageId: String(message.mid),
       direction: isEcho ? 'outbound' : 'inbound',
       body: typeof message.text === 'string' ? message.text : '',
-      contentType: message.text ? 'text' : attachmentType(message.attachments),
+      contentType: message.text ? 'text' : messagingAttachments(message.attachments)[0]?.kind ?? message.attachments?.[0]?.type ?? 'text',
       sentAt: toIso(item.timestamp, 'ms'),
       context: {},
+      attachments: messagingAttachments(message.attachments),
     });
   }
   return events;
@@ -98,6 +121,7 @@ function parsePageFeed(entry: Json): MessageEvent[] {
       contentType: value.photo ? 'image' : 'text',
       sentAt: toIso(value.created_time ?? entry.time, 's'),
       context: { post_id: String(value.post_id ?? '') },
+      attachments: typeof value.photo === 'string' ? [{ kind: 'image', url: value.photo }] : [],
     });
   }
   return events;
@@ -125,10 +149,19 @@ function parseInstagramComments(entry: Json): MessageEvent[] {
       contentType: 'text',
       sentAt: toIso(entry.time, 's'),
       context: { media_id: String(value.media?.id ?? '') },
+      attachments: [],
     });
   }
   return events;
 }
+
+const WHATSAPP_KINDS: Record<string, AttachmentKind> = {
+  image: 'image',
+  video: 'video',
+  audio: 'audio',
+  document: 'document',
+  sticker: 'sticker',
+};
 
 function parseWhatsApp(entry: Json): NormalizedEvent[] {
   const events: NormalizedEvent[] = [];
@@ -142,6 +175,8 @@ function parseWhatsApp(entry: Json): NormalizedEvent[] {
       const contact = (value.contacts ?? []).find((c: Json) => c.wa_id === message.from);
       const type = String(message.type ?? 'unknown');
       const body = message.text?.body ?? message[type]?.caption ?? message.button?.text ?? message.interactive?.button_reply?.title ?? '';
+      const media = message[type];
+      const kind = WHATSAPP_KINDS[type];
       events.push({
         type: 'message',
         platform: 'whatsapp',
@@ -153,9 +188,12 @@ function parseWhatsApp(entry: Json): NormalizedEvent[] {
         externalMessageId: String(message.id),
         direction: 'inbound',
         body: String(body),
-        contentType: type,
+        contentType: type === 'audio' && media?.voice ? 'voice' : type,
         sentAt: toIso(message.timestamp, 's'),
         context: {},
+        attachments: kind && media?.id
+          ? [{ kind, mediaId: String(media.id), mimeType: media.mime_type, filename: media.filename }]
+          : [],
       });
     }
 

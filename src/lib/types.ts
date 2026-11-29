@@ -47,6 +47,15 @@ export interface Conversation {
   unread_count: number;
 }
 
+export interface Attachment {
+  kind: 'image' | 'video' | 'audio' | 'document' | 'sticker';
+  path: string | null;
+  mime_type: string | null;
+  filename: string | null;
+  size: number | null;
+  error?: 'too_large' | 'unavailable';
+}
+
 export interface Message {
   id: string;
   conversation_id: string;
@@ -58,6 +67,7 @@ export interface Message {
   sent_at: string;
   delivery_status: 'sent' | 'delivered' | 'read' | 'failed' | null;
   delivery_error: string | null;
+  attachments: Attachment[];
   sent_by: string | null;
 }
 

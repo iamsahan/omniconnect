@@ -43,7 +43,7 @@ docs/SETUP.md              Meta, Supabase and VPS setup guide
 
 ```bash
 npm ci
-npm run check      # tsc + vitest (40 tests incl. RLS) + deno check of all Edge Functions
+npm run check      # tsc + vitest (42 tests incl. RLS) + deno check of all Edge Functions
 ```
 
 ## Security notes
@@ -55,7 +55,7 @@ npm run check      # tsc + vitest (40 tests incl. RLS) + deno check of all Edge 
 ## Known limitations (prototype)
 
 - In Meta Development mode, only users with an app role can complete the dialogs. Reviewers need a Tester role, or can use the demo video.
-- Media attachments are shown as `[image]` etc.; only text replies are sent.
+- Inbound media (images, video, voice notes, documents, stickers) is stored in a private bucket and shown inline; replies are text only.
 - WhatsApp has no history API, so WhatsApp conversations appear from the first webhook onwards.
 - Outside the 24-hour window, approved message templates would be required. These are planned and not implemented.
 

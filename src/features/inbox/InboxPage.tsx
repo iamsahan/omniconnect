@@ -4,7 +4,7 @@ import { Avatar } from '../../components/Brand';
 import type { Conversation } from '../../lib/types';
 import { useWorkspace } from '../workspaces/WorkspaceLayout';
 import { ConversationView } from './ConversationView';
-import { useConversations, useInboxRealtime } from './hooks';
+import { previewText, useConversations, useInboxRealtime } from './hooks';
 
 type Filter = 'all' | 'mine' | 'unassigned' | 'resolved';
 
@@ -87,7 +87,7 @@ export function InboxPage() {
                   <span className="row between">
                     <span className="preview truncate">
                       {c.kind === 'comment' ? 'Comment: ' : ''}
-                      {c.last_message_preview}
+                      {previewText(c.last_message_preview)}
                     </span>
                     {c.unread_count > 0 && <span className="count">{c.unread_count}</span>}
                   </span>

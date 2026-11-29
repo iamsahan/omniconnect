@@ -26,7 +26,7 @@ export function useMessages(conversationId: string | undefined) {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('messages')
-        .select('id, conversation_id, external_message_id, direction, body, content_type, sender_name, sent_at, delivery_status, delivery_error, sent_by')
+        .select('id, conversation_id, external_message_id, direction, body, content_type, sender_name, sent_at, delivery_status, delivery_error, attachments, sent_by')
         .eq('conversation_id', conversationId!)
         .order('sent_at')
         .limit(500);
@@ -109,4 +109,35 @@ export function replyWindow(conversation: Conversation, now: number): { open: bo
   const hours = Math.floor(remaining / 3_600_000);
   const minutes = Math.floor((remaining % 3_600_000) / 60_000);
   return { open: true, label: `Reply window: ${hours}h ${minutes}m left` };
+}
+
+// Short-lived signed URLs for private media; storage RLS decides who may sign them.
+export function useMediaUrls(paths: string[]) {
+  const key = paths.slice().sort().join('|');
+  return useQuery({
+    queryKey: ['media-urls', key],
+    enabled: paths.length > 0,
+    staleTime: 50 * 60 * 1000,
+    queryFn: async () => {
+      const { data, error } = await supabase.storage.from('message-media').createSignedUrls(paths, 3600);
+      if (error) throw error;
+      return Object.fromEntries((data ?? []).filter((d) => d.signedUrl).map((d) => [d.path, d.signedUrl])) as Record<string, string>;
+    },
+  });
+}
+
+const PREVIEW_LABELS: Record<string, string> = {
+  image: 'Photo',
+  video: 'Video',
+  audio: 'Audio',
+  voice: 'Voice message',
+  document: 'Document',
+  file: 'File',
+  sticker: 'Sticker',
+};
+
+// Turns stored placeholders like "[image]" into readable previews.
+export function previewText(preview: string | null): string {
+  const match = /^\[(\w+)\]$/.exec(preview ?? '');
+  return match ? PREVIEW_LABELS[match[1]] ?? 'Attachment' : preview ?? '';
 }
