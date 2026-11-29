@@ -183,6 +183,15 @@ function AccountRow({
     mutationFn: () => callFunction('channel-connect', { action: 'disconnect', workspaceId, accountId: account.id }),
   });
 
+  const needsRegistration =
+    account.platform === 'whatsapp' && account.connection_mode === 'embedded_signup' && account.metadata.registered !== true;
+
+  const register = () =>
+    run(`register-${account.id}`, async () => {
+      await callFunction('whatsapp-connect', { action: 'register', workspaceId, accountId: account.id });
+      return `${account.display_name} is registered and can now send and receive messages.`;
+    });
+
   const sync = () =>
     run(`sync-${account.id}`, async () => {
       const result = await callFunction<{ supported: boolean; fetched?: number; inserted?: number; message?: string }>(
@@ -203,6 +212,7 @@ function AccountRow({
             {account.status === 'reauth_required' ? 'Reconnect required' : account.status}
           </span>
           {account.metadata.webhook_subscribed === false && <span className="badge badge-warn">Webhook not subscribed</span>}
+          {needsRegistration && <span className="badge badge-warn">Not registered on Cloud API</span>}
         </div>
         <div className="tiny muted">
           {PLATFORM_LABELS[account.platform]} · ID {account.external_id}
@@ -211,6 +221,11 @@ function AccountRow({
       </div>
       {account.status === 'connected' && (
         <div className="row gap">
+          {can.manageChannels && needsRegistration && (
+            <button className="btn btn-primary btn-small" disabled={busy !== null} onClick={register}>
+              {busy === `register-${account.id}` ? 'Registering…' : 'Register number'}
+            </button>
+          )}
           {can.sync && account.platform !== 'whatsapp' && (
             <button className="btn btn-secondary btn-small" disabled={busy !== null} onClick={sync}>
               {busy === `sync-${account.id}` ? 'Syncing…' : 'Sync now'}

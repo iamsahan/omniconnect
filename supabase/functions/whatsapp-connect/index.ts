@@ -1,10 +1,10 @@
-// WhatsApp connection (admin): Embedded Signup code exchange, or the server-configured sandbox test number.
+// WhatsApp connection (admin): Embedded Signup, sandbox test number, or Cloud API registration of a connected number.
 
-import { audit, consumeOAuthState, saveConnectedAccount } from '../_shared/channels.ts';
+import { audit, consumeOAuthState, getAccountWithToken, saveConnectedAccount } from '../_shared/channels.ts';
 import { graph, metaApp, requireEnv } from '../_shared/config.ts';
-import { debugToken, exchangeCode, expiresAtFromDebug } from '../_shared/graph.ts';
-import { badRequest, forbidden, HttpError, json, jsonHandler, readJson } from '../_shared/http.ts';
-import { requireRole, requireUser } from '../_shared/supabase.ts';
+import { debugToken, exchangeCode, expiresAtFromDebug, GraphError } from '../_shared/graph.ts';
+import { badRequest, forbidden, HttpError, json, jsonHandler, log, notFound, readJson } from '../_shared/http.ts';
+import { adminClient, requireRole, requireUser, unwrap } from '../_shared/supabase.ts';
 
 interface Body {
   action?: string;
@@ -13,6 +13,7 @@ interface Body {
   code?: string;
   wabaId?: string;
   phoneNumberId?: string;
+  accountId?: string;
 }
 
 interface PhoneNumber {
@@ -34,6 +35,27 @@ async function verifyPhoneInWaba(wabaId: string, phoneNumberId: string, token: s
     throw new HttpError(400, 'phone_not_in_waba', 'That phone number does not belong to the selected WhatsApp Business Account.');
   }
   return phone;
+}
+
+interface Registration {
+  registered: boolean;
+  registration_error?: string;
+}
+
+/** Registers the number on the Cloud API (a new Embedded Signup number stays "Pending" until this runs). */
+async function ensureRegistered(phoneNumberId: string, token: string): Promise<Registration> {
+  try {
+    const phone = await graph().get<{ platform_type?: string }>(phoneNumberId, token, { fields: 'platform_type' });
+    if (phone.platform_type === 'CLOUD_API') return { registered: true };
+    const pin = requireEnv('META_WA_REGISTRATION_PIN');
+    if (!/^\d{6}$/.test(pin)) throw new Error('META_WA_REGISTRATION_PIN must be 6 digits');
+    await graph().post(`${phoneNumberId}/register`, token, { messaging_product: 'whatsapp', pin });
+    return { registered: true };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    log('warn', 'whatsapp.register_failed', { code: error instanceof GraphError ? error.code : undefined, error: message });
+    return { registered: false, registration_error: message.slice(0, 300) };
+  }
 }
 
 Deno.serve(
@@ -65,6 +87,7 @@ Deno.serve(
 
       const phone = await verifyPhoneInWaba(body.wabaId, body.phoneNumberId, token.access_token);
       await graph().post(`${body.wabaId}/subscribed_apps`, token.access_token);
+      const registration = await ensureRegistered(phone.id, token.access_token);
 
       const accountId = await saveConnectedAccount({
         workspaceId,
@@ -72,7 +95,12 @@ Deno.serve(
         externalId: phone.id,
         displayName: phone.verified_name ? `${phone.verified_name} (${phone.display_phone_number})` : phone.display_phone_number,
         connectionMode: 'embedded_signup',
-        metadata: { waba_id: body.wabaId, display_phone_number: phone.display_phone_number, quality_rating: phone.quality_rating ?? null },
+        metadata: {
+          waba_id: body.wabaId,
+          display_phone_number: phone.display_phone_number,
+          quality_rating: phone.quality_rating ?? null,
+          ...registration,
+        },
         grantedScopes: info.scopes ?? [],
         connectedBy: user.id,
         tokenType: 'business_integration',
@@ -80,7 +108,7 @@ Deno.serve(
         expiresAt: expiresAtFromDebug(info),
       });
       await audit(workspaceId, user.id, 'channel.connected', accountId, { platform: 'whatsapp', mode: 'embedded_signup' });
-      return json(request, { accountId, displayName: phone.display_phone_number });
+      return json(request, { accountId, displayName: phone.display_phone_number, registered: registration.registered });
     }
 
     if (body.action === 'sandbox') {
@@ -107,6 +135,26 @@ Deno.serve(
       });
       await audit(workspaceId, user.id, 'channel.connected', accountId, { platform: 'whatsapp', mode: 'sandbox' });
       return json(request, { accountId, displayName: phone.display_phone_number });
+    }
+
+    if (body.action === 'register') {
+      if (typeof body.accountId !== 'string') throw badRequest('invalid_account', 'Choose a WhatsApp number.');
+      const { account, token } = await getAccountWithToken(body.accountId);
+      if (account.workspace_id !== workspaceId || account.platform !== 'whatsapp') throw notFound('WhatsApp number not found.');
+
+      const registration = await ensureRegistered(account.external_id, token);
+      unwrap(
+        await adminClient()
+          .from('connected_accounts')
+          .update({ metadata: { ...account.metadata, ...registration, ...(registration.registered ? { registration_error: null } : {}) } })
+          .eq('id', account.id),
+        'Saving registration status',
+      );
+      await audit(workspaceId, user.id, 'channel.registered', account.id, { registered: registration.registered });
+      if (!registration.registered) {
+        throw new HttpError(502, 'registration_failed', `Meta could not register this number: ${registration.registration_error}`);
+      }
+      return json(request, { registered: true });
     }
 
     throw badRequest('unknown_action', 'Unknown action.');
